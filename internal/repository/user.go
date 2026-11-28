@@ -67,7 +67,7 @@ func (r *UserRepository) CreateUserWithSession(ctx context.Context, u domain.Use
 }
 
 func (r *UserRepository) createUser(ctx context.Context, tx pgx.Tx, u domain.UserCreate) (uuid.UUID, error) {
-	query := `INSER INTO users (first_name, email, phone_number, role, password_hash)
+	query := `INSERT INTO users (first_name, email, phone_number, role, password_hash)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING ID`
 
