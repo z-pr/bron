@@ -288,7 +288,8 @@ func (r *UserRepository) GetTopUpsByUserId(ctx context.Context, userId uuid.UUID
 
 	query := "SELECT * FROM top_ups as t JOIN accounts as a ON t.account_id = a.id WHERE a.user_id = $1 OFFSET $2 LIMIT $3"
 
-	if err := r.getTopUps(ctx, query, tps, userId, offset, limit); err != nil {
+	tps, err := r.getTopUps(ctx, query, tps, userId, offset, limit)
+	if err != nil {
 		return nil, err
 	}
 
@@ -300,17 +301,18 @@ func (r *UserRepository) GetTopUpsByAccountId(ctx context.Context, accountId uui
 
 	query := "SELECT * FROM top_ups WHERE account_id = $1 OFFSET $2 LIMIT $3"
 
-	if err := r.getTopUps(ctx, query, tps, accountId, offset, limit); err != nil {
+	tps, err := r.getTopUps(ctx, query, tps, accountId, offset, limit)
+	if err != nil {
 		return nil, err
 	}
 
 	return tps, nil
 }
 
-func (r *UserRepository) getTopUps(ctx context.Context, query string, tps []domain.TopUp, args ...any) error {
+func (r *UserRepository) getTopUps(ctx context.Context, query string, tps []domain.TopUp, args ...any) ([]domain.TopUp, error) {
 	rows, err := r.p.Query(ctx, query, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -318,15 +320,15 @@ func (r *UserRepository) getTopUps(ctx context.Context, query string, tps []doma
 		var tp domain.TopUp
 
 		if err := rows.Scan(&tp.Id, &tp.AccountId, &tp.Amount, &tp.CreatedAt); err != nil {
-			return err
+			return nil, err
 		}
 
 		tps = append(tps, tp)
 	}
 
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
-	return nil
+	return tps, nil
 }
