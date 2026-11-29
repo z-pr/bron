@@ -23,10 +23,10 @@ func New(a string, h http.Handler) Server {
 	}
 }
 
-func (s *Server) Start() error {
+func (s Server) Start() error {
 	return s.s.ListenAndServe()
 }
 
-func (s *Server) Shutdown(ctx context.Context) error {
+func (s Server) Shutdown(ctx context.Context) error {
 	return s.s.Shutdown(ctx)
 }
