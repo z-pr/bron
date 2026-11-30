@@ -2,24 +2,29 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"os"
 	"time"
 )
 
 type Server struct {
-	s *http.Server
+	s   *http.Server
+	log *slog.Logger
 }
 
-func New(a string, h http.Handler) Server {
+func New(addr string, h http.Handler, lg *slog.Logger) Server {
 	return Server{
 		s: &http.Server{
-			Addr:           a,
+			Addr:           addr,
 			Handler:        h,
 			ReadTimeout:    time.Second * 5,
 			WriteTimeout:   time.Second * 5,
 			IdleTimeout:    time.Minute,
 			MaxHeaderBytes: 1 << 10,
+			ErrorLog:       slog.NewLogLogger(lg.Handler(), slog.LevelError),
 		},
+		log: lg,
 	}
 }
 
