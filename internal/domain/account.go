@@ -6,8 +6,8 @@ import (
 )
 
 type Account struct {
-	Id     uuid.UUID
-	UserId uuid.UUID
+	ID     uuid.UUID
+	UserID uuid.UUID
 
 	Balance float64
 }
@@ -15,8 +15,8 @@ type Account struct {
 type TopUp struct {
 	CreatedAt time.Time
 
-	Id        uuid.UUID
-	AccountId uuid.UUID
+	ID        uuid.UUID
+	AccountID uuid.UUID
 
 	Amount float64
 }

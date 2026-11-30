@@ -6,26 +6,31 @@ import (
 )
 
 type Session struct {
-	TokenHash []byte
-
 	CreatedAt time.Time
 	ExpiresAt time.Time
 
-	Id     uuid.UUID
-	UserId uuid.UUID
+	TokenHash []byte
+
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type SessionOwner struct {
+	Role string
+	ID   uuid.UUID
 }
 
 type SessionSafe struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 
-	Id     uuid.UUID
-	UserId uuid.UUID
+	ID     uuid.UUID
+	UserID uuid.UUID
 }
 
 type SessionList struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
 
-	Id uuid.UUID
+	ID uuid.UUID
 }
