@@ -2,8 +2,14 @@
 package service
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/mail"
 	"strings"
+	"uuid"
+
+	"github.com/z-pr/bron/internal/domain"
 )
 
 const (
@@ -12,39 +18,79 @@ const (
 	kindNil
 )
 
-func classifyLogin(unq string) (uint8, string) {
-	if strings.Contains(unq, "@") {
-		email := canonicalizeEmail(unq)
-		if email == "" {
-			return kindNil, ""
-		}
-		return kindEmail, email
-	}
+var (
+	ErrWrongEmailFormat  = errors.New("wrong email format")
+	ErrPhoneNumberLength = errors.New("phone number should be 10 chars long")
+	ErrPhoneHasNonDigit  = errors.New("phone number should contain only digits")
+)
 
-	phone := canonicalizePhone(unq)
-	if phone == "" {
-		return kindNil, ""
-	}
+type UserRepository interface {
+	GetCredentialsByEmail(
+		context.Context,
+		string,
+	) (domain.UserCredentials, error)
 
-	return kindPhone, phone
+	GetCredentialsByPhone(
+		context.Context,
+		string,
+	) (domain.UserCredentials, error)
+
+	CreateUserWithSession(
+		context.Context,
+		domain.UserCreateDB,
+		string,
+	) (uuid.UUID, error)
+
+	GetUserByID(context.Context, uuid.UUID) (domain.UserSafe, error)
+	GetUserByEmail(context.Context, string) (domain.UserSafe, error)
+	GetUserByPhone(context.Context, string) (domain.UserSafe, error)
+	GetUsers(context.Context, uint, uint) ([]domain.UserSafe, error)
+
+	CreateSession(context.Context, uuid.UUID, string) error
+	RefreshSession(context.Context, string, string) (domain.SessionOwner, error)
+	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
 }
 
-func canonicalizeEmail(email string) string {
+func classifyLogin(unq string) (uint8, string, error) {
+	if strings.Contains(unq, "@") {
+		email, err := canonicalizeEmail(unq)
+		if err != nil {
+			return kindNil, "", err
+		}
+		return kindEmail, email, nil
+	}
+
+	phone, err := canonicalizePhone(unq)
+	if err != nil {
+		return kindNil, "", err
+	}
+
+	return kindPhone, phone, nil
+}
+
+func canonicalizeEmail(email string) (string, error) {
 	addr, err := mail.ParseAddress(email)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("%w: %v", ErrWrongEmailFormat, err)
 	}
 
-	return strings.ToLower(strings.TrimSpace(addr.Address))
+	return strings.ToLower(strings.TrimSpace(addr.Address)), nil
 }
 
-func canonicalizePhone(phone string) string {
+func canonicalizePhone(phone string) (string, error) {
 	phone = strings.NewReplacer("(", "", ")", "", "-", "", " ", "").
 		Replace(strings.TrimSpace(phone))
 
-	if len(phone) < 10 {
-		return ""
+	if len(phone) != 10 {
+		return "", ErrPhoneNumberLength
 	}
 
-	return phone
+	if strings.ContainsFunc(
+		phone,
+		func(r rune) bool { return r < '0' || r > '9' },
+	) {
+		return "", ErrPhoneHasNonDigit
+	}
+
+	return phone, nil
 }
