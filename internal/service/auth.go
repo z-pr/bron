@@ -7,39 +7,15 @@ import (
 	"unsafe"
 	"uuid"
 
+	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
-)
-
-var ErrWrongLoginFormat = errors.New(
-	"login must be either phone number either email",
 )
 
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type TokenResponse struct {
-	Access, Refresh string
-}
-
-type UserRepository interface {
-	GetIdPasswordHashByEmail(
-		context.Context,
-		string,
-	) (domain.UserIdPasswordHash, error)
-
-	GetIdPasswordHashByPhone(
-		context.Context,
-		string,
-	) (domain.UserIdPasswordHash, error)
-
-	CreateUserWithSession(
-		context.Context,
-		domain.UserCreate,
-		string,
-	) (uuid.UUID, error)
-
-	CreateSession(context.Context, uuid.UUID, string) error
-	RefreshSession(context.Context, string, string) (uuid.UUID, error)
-	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
+	Access  string
+	Refresh string
 }
 
 type AuthService struct {
@@ -59,21 +35,21 @@ func (s *AuthService) Login(
 	ctx context.Context,
 	u domain.UserLoginRequest,
 ) (TokenResponse, error) {
-	var user domain.UserIdPasswordHash
+	var user domain.UserCredentials
 	var err error
 
 	switch u.Kind {
 	case kindEmail:
-		user, err = s.r.GetIdPasswordHashByEmail(ctx, u.Unq)
+		user, err = s.r.GetCredentialsByEmail(ctx, u.Unq)
 	case kindPhone:
-		user, err = s.r.GetIdPasswordHashByPhone(ctx, u.Unq)
+		user, err = s.r.GetCredentialsByPhone(ctx, u.Unq)
 	}
 
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	ok, err := CompareHashAndPassword(user.PasswordHash, u.Password)
+	ok, err := cred.CompareHashAndPassword(user.PasswordHash, u.Password)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -82,24 +58,29 @@ func (s *AuthService) Login(
 		return TokenResponse{}, ErrInvalidCredentials
 	}
 
-	accessToken, err := GenerateToken(user.Id, time.Minute*15, s.accessSecret)
+	accessToken, err := cred.GenerateToken(
+		user.ID,
+		user.Role,
+		time.Minute*15,
+		s.accessSecret,
+	)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	refreshToken, err := RandomToken(20)
+	refreshToken, err := cred.RandomToken(20)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	refHash, err := RefreshTokenHash(refreshToken, s.refreshSecret)
+	refHash, err := cred.RefreshTokenHash(refreshToken, s.refreshSecret)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
 	err = s.r.CreateSession(
 		ctx,
-		user.Id,
+		user.ID,
 		refHash,
 	)
 	if err != nil {
@@ -116,22 +97,22 @@ func (s *AuthService) Register(
 	ctx context.Context,
 	u domain.UserRegisterRequest,
 ) (TokenResponse, error) {
-	refreshToken, err := RandomToken(20)
+	refreshToken, err := cred.RandomToken(20)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	refHash, err := RefreshTokenHash(refreshToken, s.refreshSecret)
+	refHash, err := cred.RefreshTokenHash(refreshToken, s.refreshSecret)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	ph, err := GenerateHash(u.Password, &params)
+	ph, err := cred.GenerateHash(u.Password, &cred.DefaultParams)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	uc := domain.UserCreate{
+	uc := domain.UserCreateDB{
 		Email:        u.Email,
 		Phone:        u.Phone,
 		PasswordHash: unsafe.String(unsafe.SliceData(ph), len(ph)),
@@ -139,12 +120,17 @@ func (s *AuthService) Register(
 		Name:         u.Name,
 	}
 
-	userId, err := s.r.CreateUserWithSession(ctx, uc, refHash)
+	userID, err := s.r.CreateUserWithSession(ctx, uc, refHash)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	accessToken, err := GenerateToken(userId, time.Minute*15, s.accessSecret)
+	accessToken, err := cred.GenerateToken(
+		userID,
+		domain.UserRole,
+		time.Minute*15,
+		s.accessSecret,
+	)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -159,27 +145,32 @@ func (s *AuthService) Refresh(
 	ctx context.Context,
 	token string,
 ) (TokenResponse, error) {
-	oldRefHash, err := RefreshTokenHash(token, s.refreshSecret)
+	oldRefHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	newToken, err := RandomToken(20)
+	newToken, err := cred.RandomToken(20)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	newRefHash, err := RefreshTokenHash(newToken, s.refreshSecret)
+	newRefHash, err := cred.RefreshTokenHash(newToken, s.refreshSecret)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	userId, err := s.r.RefreshSession(ctx, oldRefHash, newRefHash)
+	owner, err := s.r.RefreshSession(ctx, oldRefHash, newRefHash)
 	if err != nil {
 		return TokenResponse{}, err
 	}
 
-	accessToken, err := GenerateToken(userId, time.Minute*15, s.accessSecret)
+	accessToken, err := cred.GenerateToken(
+		owner.ID,
+		owner.Role,
+		time.Minute*15,
+		s.accessSecret,
+	)
 	if err != nil {
 		return TokenResponse{}, err
 	}
@@ -192,7 +183,7 @@ func (s *AuthService) Refresh(
 
 func (s *AuthService) RevokeSession(
 	ctx context.Context,
-	sessId, userId uuid.UUID,
+	sessID, userID uuid.UUID,
 ) error {
-	return s.r.RevokeSession(ctx, sessId, userId)
+	return s.r.RevokeSession(ctx, sessID, userID)
 }
