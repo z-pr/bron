@@ -1,10 +1,10 @@
+// Package server
 package server
 
 import (
 	"context"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 )
 
