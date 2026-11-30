@@ -1,3 +1,4 @@
+// Package domain
 package domain
 
 import (
@@ -12,22 +13,34 @@ const (
 )
 
 type User struct {
+	CreatedAt time.Time
+	UpdatedAt time.Time
+
 	Email        string
 	Phone        string
 	PasswordHash string
 	Role         string
 	Name         string
 
+	ID uuid.UUID
+}
+
+type UserSafe struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 
-	Id uuid.UUID
+	Email string
+	Phone string
+	Name  string
+
+	ID uuid.UUID
 }
 
-type UserIdPasswordHash struct {
+type UserCredentials struct {
+	Role         string
 	PasswordHash string
 
-	Id uuid.UUID
+	ID uuid.UUID
 }
 
 type UserLoginRequest struct {
@@ -44,7 +57,7 @@ type UserRegisterRequest struct {
 	Password string
 }
 
-type UserCreate struct {
+type UserCreateDB struct {
 	Email        string
 	Phone        string
 	PasswordHash string
@@ -55,6 +68,5 @@ type UserCreate struct {
 type UserUpdate struct {
 	Email string
 	Phone string
-	Role  string
 	Name  string
 }
