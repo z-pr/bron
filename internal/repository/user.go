@@ -1,3 +1,4 @@
+// Package repository
 package repository
 
 import (
@@ -29,7 +30,7 @@ func NewUserRepository(p *pgxpool.Pool, ttl time.Duration) UserRepository {
 
 func (r *UserRepository) CreateUser(
 	ctx context.Context,
-	u domain.UserCreate,
+	u domain.UserCreateDB,
 ) error {
 	tx, err := r.p.Begin(ctx)
 	if err != nil {
@@ -47,7 +48,7 @@ func (r *UserRepository) CreateUser(
 
 func (r *UserRepository) CreateUserWithSession(
 	ctx context.Context,
-	u domain.UserCreate,
+	u domain.UserCreateDB,
 	tokenHash string,
 ) (uuid.UUID, error) {
 	tx, err := r.p.Begin(ctx)
@@ -85,7 +86,7 @@ func (r *UserRepository) CreateUserWithSession(
 func (r *UserRepository) createUser(
 	ctx context.Context,
 	tx pgx.Tx,
-	u domain.UserCreate,
+	u domain.UserCreateDB,
 ) (uuid.UUID, error) {
 	query := `INSERT INTO users (first_name, email, phone_number, role, password_hash)
 		VALUES ($1, $2, $3, $4, $5)
@@ -111,70 +112,49 @@ func (r *UserRepository) createUser(
 	return id, nil
 }
 
-func (r *UserRepository) GetUserById(
+func (r *UserRepository) GetUserByID(
 	ctx context.Context,
 	id uuid.UUID,
-) (domain.User, error) {
-	const query = `SELECT id, first_name, email, phone_number, role, password_hash, created_at, updated_at
+) (domain.UserSafe, error) {
+	const query = `SELECT id, email, phone_number, first_name, created_at, updated_at
 		FROM users WHERE id = $1`
 
-	var user domain.User
-
-	err := r.p.QueryRow(ctx, query, id).Scan(
-		&user.Id, &user.Name, &user.Email, &user.Phone, &user.Role,
-		&user.PasswordHash, &user.CreatedAt, &user.UpdatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.User{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
-		}
-		return domain.User{}, err
-	}
-
-	return user, nil
+	return r.getUserBy(ctx, query, id)
 }
 
 func (r *UserRepository) GetUserByPhone(
 	ctx context.Context,
 	phone string,
-) (domain.User, error) {
-	const query = `SELECT id, first_name, email, phone_number, role, password_hash, created_at, updated_at
+) (domain.UserSafe, error) {
+	const query = `SELECT id, email, phone_number, first_name, created_at, updated_at
 		FROM users WHERE phone_number = $1`
 
-	var user domain.User
-
-	err := r.p.QueryRow(ctx, query, phone).Scan(
-		&user.Id, &user.Name, &user.Email, &user.Phone, &user.Role,
-		&user.PasswordHash, &user.CreatedAt, &user.UpdatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.User{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
-		}
-		return domain.User{}, err
-	}
-
-	return user, nil
+	return r.getUserBy(ctx, query, phone)
 }
 
 func (r *UserRepository) GetUserByEmail(
 	ctx context.Context,
 	email string,
-) (domain.User, error) {
-	const query = `SELECT id, first_name, email, phone_number, role, password_hash, created_at, updated_at
+) (domain.UserSafe, error) {
+	const query = `SELECT id, email, phone_number, first_name, created_at, updated_at
 		FROM users WHERE email = $1`
 
-	var user domain.User
+	return r.getUserBy(ctx, query, email)
+}
 
-	err := r.p.QueryRow(ctx, query, email).Scan(
-		&user.Id, &user.Name, &user.Email, &user.Phone, &user.Role,
-		&user.PasswordHash, &user.CreatedAt, &user.UpdatedAt,
-	)
+func (r *UserRepository) getUserBy[T uuid.UUID | string](
+	ctx context.Context,
+	query string,
+	arg T,
+) (domain.UserSafe, error) {
+	var user domain.UserSafe
+	err := r.p.QueryRow(ctx, query, arg).
+		Scan(&user.ID, &user.Email, &user.Phone, &user.Name, &user.CreatedAt, &user.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.User{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
+			return domain.UserSafe{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
 		}
-		return domain.User{}, err
+		return domain.UserSafe{}, err
 	}
 
 	return user, nil
@@ -183,10 +163,10 @@ func (r *UserRepository) GetUserByEmail(
 func (r *UserRepository) GetUsers(
 	ctx context.Context,
 	offset, limit uint,
-) ([]domain.User, error) {
-	users := make([]domain.User, 0, limit)
+) ([]domain.UserSafe, error) {
+	users := make([]domain.UserSafe, 0, limit)
 
-	const query = `SELECT id, first_name, email, phone_number, role, password_hash, created_at, updated_at
+	const query = `SELECT id, first_name, email, phone_number, created_at, updated_at
 		FROM users ORDER BY id OFFSET $1 LIMIT $2`
 
 	rows, err := r.p.Query(ctx, query, offset, limit)
@@ -196,11 +176,11 @@ func (r *UserRepository) GetUsers(
 	defer rows.Close()
 
 	for rows.Next() {
-		var user domain.User
+		var user domain.UserSafe
 
 		if err := rows.Scan(
-			&user.Id, &user.Name, &user.Email, &user.Phone, &user.Role,
-			&user.PasswordHash, &user.CreatedAt, &user.UpdatedAt,
+			&user.ID, &user.Name, &user.Email, &user.Phone,
+			&user.CreatedAt, &user.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -215,39 +195,39 @@ func (r *UserRepository) GetUsers(
 	return users, nil
 }
 
-func (r *UserRepository) GetIdPasswordHashByEmail(
+func (r *UserRepository) GetCredentialsByEmail(
 	ctx context.Context,
 	email string,
-) (domain.UserIdPasswordHash, error) {
-	const query = "SELECT id, password_hash FROM users WHERE email = $1"
+) (domain.UserCredentials, error) {
+	const query = "SELECT id, password_hash, role FROM users WHERE email = $1"
 
-	return r.getIdPasswordHash(ctx, query, email)
+	return r.getCredentials(ctx, query, email)
 }
 
-func (r *UserRepository) GetIdPasswordHashByPhone(
+func (r *UserRepository) GetCredentialsByPhone(
 	ctx context.Context,
 	phone string,
-) (domain.UserIdPasswordHash, error) {
-	const query = "SELECT id, password_hash FROM users WHERE phone_number = $1"
+) (domain.UserCredentials, error) {
+	const query = "SELECT id, password_hash, role FROM users WHERE phone_number = $1"
 
-	return r.getIdPasswordHash(ctx, query, phone)
+	return r.getCredentials(ctx, query, phone)
 }
 
-func (r *UserRepository) getIdPasswordHash(
+func (r *UserRepository) getCredentials(
 	ctx context.Context,
 	query, arg string,
-) (domain.UserIdPasswordHash, error) {
-	var user domain.UserIdPasswordHash
+) (domain.UserCredentials, error) {
+	var user domain.UserCredentials
 	if err := r.p.QueryRow(ctx, query, arg).
-		Scan(&user.Id, &user.PasswordHash); err != nil {
+		Scan(&user.ID, &user.PasswordHash, &user.Role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.UserIdPasswordHash{}, fmt.Errorf(
+			return domain.UserCredentials{}, fmt.Errorf(
 				"%w: %v",
 				ErrUserNotFound,
 				err,
 			)
 		}
-		return domain.UserIdPasswordHash{}, err
+		return domain.UserCredentials{}, err
 	}
 
 	return user, nil
@@ -258,9 +238,9 @@ func (r *UserRepository) UpdateUser(
 	id uuid.UUID,
 	u domain.UserUpdate,
 ) error {
-	const query = `UPDATE users SET first_name = $1, phone_number = $2, email = $3, role = $4 WHERE id = $5`
+	const query = "UPDATE users SET first_name = $1, phone_number = $2, email = $3 WHERE id = $5"
 
-	ct, err := r.p.Exec(ctx, query, u.Name, u.Phone, u.Email, u.Role, id)
+	ct, err := r.p.Exec(ctx, query, u.Name, u.Phone, u.Email, id)
 	if err != nil {
 		return err
 	}
@@ -306,7 +286,36 @@ func (r *UserRepository) DeleteUser(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (r *UserRepository) GetAccountBalanceByUserId(
+func (r *UserRepository) TopUpAccountBalanceByUserID(
+	ctx context.Context,
+	userID uuid.UUID,
+	amount float64,
+) error {
+	query := `UPDATE accounts SET balance = balance + $2
+		WHERE user_id = $1
+		RETURNING id`
+
+	tx, err := r.p.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var accID uuid.UUID
+	if err := tx.QueryRow(ctx, query, userID, amount).Scan(&accID); err != nil {
+		return err
+	}
+
+	query = "INSERT INTO top_ups (account_id, amount) VALUES ($1, $2)"
+
+	if _, err := tx.Exec(ctx, query, accID, amount); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
+func (r *UserRepository) GetAccountBalanceByUserID(
 	ctx context.Context,
 	id uuid.UUID,
 ) (float64, error) {
@@ -340,7 +349,7 @@ func (r *UserRepository) GetAccounts(
 	for rows.Next() {
 		var a domain.Account
 
-		if err := rows.Scan(&a.Id, &a.UserId, &a.Balance); err != nil {
+		if err := rows.Scan(&a.ID, &a.UserID, &a.Balance); err != nil {
 			return nil, err
 		}
 
@@ -371,16 +380,16 @@ func (r *UserRepository) GetTopUp(
 	return tp, nil
 }
 
-func (r *UserRepository) GetTopUpsByUserId(
+func (r *UserRepository) GetTopUpsByUserID(
 	ctx context.Context,
-	userId uuid.UUID,
+	userID uuid.UUID,
 	offset, limit uint,
 ) ([]domain.TopUp, error) {
 	tps := make([]domain.TopUp, 0, limit)
 
 	const query = "SELECT * FROM top_ups as t JOIN accounts as a ON t.account_id = a.id WHERE a.user_id = $1 OFFSET $2 LIMIT $3"
 
-	tps, err := r.getTopUps(ctx, query, tps, userId, offset, limit)
+	tps, err := r.getTopUps(ctx, query, tps, userID, offset, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -388,16 +397,16 @@ func (r *UserRepository) GetTopUpsByUserId(
 	return tps, nil
 }
 
-func (r *UserRepository) GetTopUpsByAccountId(
+func (r *UserRepository) GetTopUpsByAccountID(
 	ctx context.Context,
-	accountId uuid.UUID,
+	accountID uuid.UUID,
 	offset, limit uint,
 ) ([]domain.TopUp, error) {
 	tps := make([]domain.TopUp, 0, limit)
 
 	const query = "SELECT * FROM top_ups WHERE account_id = $1 OFFSET $2 LIMIT $3"
 
-	tps, err := r.getTopUps(ctx, query, tps, accountId, offset, limit)
+	tps, err := r.getTopUps(ctx, query, tps, accountID, offset, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -421,8 +430,8 @@ func (r *UserRepository) getTopUps(
 		var tp domain.TopUp
 
 		if err := rows.Scan(
-			&tp.Id,
-			&tp.AccountId,
+			&tp.ID,
+			&tp.AccountID,
 			&tp.Amount,
 			&tp.CreatedAt,
 		); err != nil {
@@ -441,12 +450,12 @@ func (r *UserRepository) getTopUps(
 
 func (r *UserRepository) CreateSession(
 	ctx context.Context,
-	userId uuid.UUID,
+	userID uuid.UUID,
 	tokenHash string,
 ) error {
 	const query = "INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)"
 
-	ct, err := r.p.Exec(ctx, query, userId, tokenHash, time.Now().Add(r.ttl))
+	ct, err := r.p.Exec(ctx, query, userID, tokenHash, time.Now().Add(r.ttl))
 	if err != nil {
 		return err
 	}
@@ -466,7 +475,7 @@ func (r *UserRepository) GetSessionByTokenHash(
 
 	var session domain.Session
 	if err := r.p.QueryRow(ctx, query, tokenHash).Scan(
-		&session.Id, &session.UserId, &session.TokenHash, &session.CreatedAt, &session.ExpiresAt,
+		&session.ID, &session.UserID, &session.TokenHash, &session.CreatedAt, &session.ExpiresAt,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Session{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
@@ -479,11 +488,11 @@ func (r *UserRepository) GetSessionByTokenHash(
 
 func (r *UserRepository) RevokeSession(
 	ctx context.Context,
-	sessId, userId uuid.UUID,
+	sessID, userID uuid.UUID,
 ) error {
 	const query = "UPDATE sessions SET expires_at = 0 WHERE id = $1 AND user_id = $2"
 
-	ct, err := r.p.Exec(ctx, query, sessId, userId)
+	ct, err := r.p.Exec(ctx, query, sessID, userID)
 	if err != nil {
 		return err
 	}
@@ -498,21 +507,25 @@ func (r *UserRepository) RevokeSession(
 func (r *UserRepository) RefreshSession(
 	ctx context.Context,
 	oldTokenHash, newTokenHash string,
-) (uuid.UUID, error) {
+) (domain.SessionOwner, error) {
 	const query = `UPDATE sessions SET token_hash = $1, expires_at = $2
 		WHERE token_hash = $3 AND expires_at > now()
-		RETURNING user_id`
+		RETURNING user_id, (SELECT role FROM users WHERE id = sessions.user_id)`
 
-	var userId uuid.UUID
+	var owner domain.SessionOwner
 	if err := r.p.QueryRow(ctx, query, newTokenHash, time.Now().Add(r.ttl), oldTokenHash).
-		Scan(&userId); err != nil {
+		Scan(&owner.ID, &owner.Role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil(), fmt.Errorf("%w: %v", ErrSessionNotFound, err)
+			return domain.SessionOwner{}, fmt.Errorf(
+				"%w: %v",
+				ErrSessionNotFound,
+				err,
+			)
 		}
-		return uuid.Nil(), err
+		return domain.SessionOwner{}, err
 	}
 
-	return userId, nil
+	return owner, nil
 }
 
 func (r *UserRepository) GetSession(
@@ -523,7 +536,7 @@ func (r *UserRepository) GetSession(
 
 	var session domain.Session
 	if err := r.p.QueryRow(ctx, query, id).
-		Scan(&session.Id, &session.UserId, &session.TokenHash, &session.CreatedAt, &session.ExpiresAt); err != nil {
+		Scan(&session.ID, &session.UserID, &session.TokenHash, &session.CreatedAt, &session.ExpiresAt); err != nil {
 		return domain.Session{}, err
 	}
 
@@ -538,7 +551,7 @@ func (r *UserRepository) GetSessionSafe(
 
 	var session domain.SessionSafe
 	if err := r.p.QueryRow(ctx, query, id).
-		Scan(&session.Id, &session.UserId, &session.CreatedAt, &session.ExpiresAt); err != nil {
+		Scan(&session.ID, &session.UserID, &session.CreatedAt, &session.ExpiresAt); err != nil {
 		return domain.SessionSafe{}, err
 	}
 
@@ -547,14 +560,14 @@ func (r *UserRepository) GetSessionSafe(
 
 func (r *UserRepository) GetUserSessions(
 	ctx context.Context,
-	userId uuid.UUID,
+	userID uuid.UUID,
 	offset, limit uint,
 ) ([]domain.SessionList, error) {
 	sess := make([]domain.SessionList, 0, limit)
 
 	const query = "SELECT id, user_id, created_at, expires_at FROM sessions WHERE user_id = $1 OFFSET $2 LIMIT $3"
 
-	rows, err := r.p.Query(ctx, query, userId, offset, limit)
+	rows, err := r.p.Query(ctx, query, userID, offset, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +577,7 @@ func (r *UserRepository) GetUserSessions(
 		var session domain.SessionList
 
 		if err := rows.Scan(
-			&session.Id,
+			&session.ID,
 			&session.CreatedAt,
 			&session.ExpiresAt,
 		); err != nil {
