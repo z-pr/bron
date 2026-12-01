@@ -3,7 +3,10 @@ package router
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/z-pr/bron/internal/cred"
 )
@@ -14,7 +17,7 @@ const claimsKey ctxKey = "claims"
 
 const bearerRealm = "Bearer realm=\"bron\""
 
-func Auth(secret string, allowed ...string) func(http.Handler) http.Handler {
+func Auth(secret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -37,11 +40,6 @@ func Auth(secret string, allowed ...string) func(http.Handler) http.Handler {
 				return
 			}
 
-			if len(allowed) > 0 && !contains(allowed, claims.Role) {
-				writeErr(w, http.StatusForbidden)
-				return
-			}
-
 			ctx := context.WithValue(r.Context(), claimsKey, claims)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -50,17 +48,11 @@ func Auth(secret string, allowed ...string) func(http.Handler) http.Handler {
 }
 
 func contains(set []string, v string) bool {
-	for _, s := range set {
-		if s == v {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(set, v)
 }
 
-func ClaimsFromContext(ctx context.Context) (cred.Claims, bool) {
-	claims, ok := ctx.Value(claimsKey).(cred.Claims)
+func ClaimsFromContext(ctx context.Context) (*jwt.RegisteredClaims, bool) {
+	claims, ok := ctx.Value(claimsKey).(*jwt.RegisteredClaims)
 	return claims, ok
 }
 
