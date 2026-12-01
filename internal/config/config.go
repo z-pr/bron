@@ -8,46 +8,42 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/joho/godotenv"
 )
 
 const (
-	configFileName = "bron.toml"
+	configFileName = "~/.config/bron/bron.toml"
 	minKeyLength   = 20
 )
 
 type Config struct {
-	User  ServerConfig
-	Staff ServerConfig
+	Addr string
+
+	AccessSecret  string
+	RefreshSecret string
+
+	DBUser     string
+	DBName     string
+	DBPassword string
 
 	LogLevel  string
 	LogFormat string
-}
-
-type ServerConfig struct {
-	Addr          string
-	AccessSecret  string
-	RefreshSecret string
 
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
 }
 
-type sConfig struct {
+type tomlConfig struct {
 	Addr string `toml:"addr"`
 
 	AccessEnvKey  string `toml:"access_env_key"`
 	RefreshEnvKey string `toml:"refresh_env_key"`
 
-	AccessTTL  time.Duration `toml:"access_ttl"`
-	RefreshTTL time.Duration `toml:"refresh_ttl"`
-}
-
-type tomlConfig struct {
-	User  *sConfig `toml:"user"`
-	Staff *sConfig `toml:"staff"`
-
 	LogLevel  string `toml:"log_level"`
 	LogFormat string `toml:"log_format"`
+
+	AccessTTL  time.Duration `toml:"access_ttl"`
+	RefreshTTL time.Duration `toml:"refresh_ttl"`
 }
 
 func configFile() string {
@@ -58,11 +54,11 @@ func configFile() string {
 	return configFileName
 }
 
-func sectionErr(name, msg string) error {
-	return fmt.Errorf("%s: %s", name, msg)
-}
-
 func Load() (Config, error) {
+	if err := godotenv.Load(); err != nil {
+		return Config{}, err
+	}
+
 	data, err := os.ReadFile(configFile())
 	if err != nil {
 		return Config{}, err
@@ -71,16 +67,6 @@ func Load() (Config, error) {
 	var tc tomlConfig
 
 	_, err = toml.Decode(string(data), &tc)
-	if err != nil {
-		return Config{}, err
-	}
-
-	u, err := loadSection(tc.User, "user")
-	if err != nil {
-		return Config{}, err
-	}
-
-	st, err := loadSection(tc.Staff, "staff")
 	if err != nil {
 		return Config{}, err
 	}
@@ -99,74 +85,59 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("log_format: must be json, text or console")
 	}
 
-	return Config{User: u, Staff: st, LogLevel: level, LogFormat: format}, nil
-}
+	var c Config
 
-func loadSection(s *sConfig, name string) (ServerConfig, error) {
-	if s == nil {
-		return ServerConfig{}, sectionErr(name, "config is empty")
+	if tc.Addr == "" {
+		return Config{}, fmt.Errorf("addr property is empty")
+	}
+	c.Addr = tc.Addr
+
+	if tc.AccessEnvKey == "" {
+		return Config{}, fmt.Errorf("access_env_key property is empty")
 	}
 
-	var out ServerConfig
-
-	if s.Addr == "" {
-		return ServerConfig{}, sectionErr(name, "addr property is empty")
-	}
-	out.Addr = s.Addr
-
-	if s.AccessEnvKey == "" {
-		return ServerConfig{}, sectionErr(
-			name,
-			"access_env_key property is empty",
-		)
-	}
-
-	accSec := os.Getenv(s.AccessEnvKey)
+	accSec := os.Getenv(tc.AccessEnvKey)
 	if len(accSec) < minKeyLength {
-		return ServerConfig{}, sectionErr(
-			name,
-			fmt.Sprintf(
-				"access_key should be at least %d chars long",
-				minKeyLength,
-			),
+		return Config{}, fmt.Errorf(
+			"access_key should be at least %d chars long",
+			minKeyLength,
 		)
 	}
-	out.AccessSecret = accSec
+	c.AccessSecret = accSec
 
-	if s.RefreshEnvKey == "" {
-		return ServerConfig{}, sectionErr(
-			name,
-			"refresh_env_key property is empty",
-		)
+	if tc.RefreshEnvKey == "" {
+		return Config{}, fmt.Errorf("refresh_env_key property is empty")
 	}
 
-	refSec := os.Getenv(s.RefreshEnvKey)
+	refSec := os.Getenv(tc.RefreshEnvKey)
 	if len(refSec) < minKeyLength {
-		return ServerConfig{}, sectionErr(
-			name,
-			fmt.Sprintf(
-				"refresh_key should be at least %d chars long",
-				minKeyLength,
-			),
+		return Config{}, fmt.Errorf(
+			"refresh_key should be at least %d chars long",
+			minKeyLength,
 		)
 	}
-	out.RefreshSecret = refSec
+	c.RefreshSecret = refSec
 
-	if s.AccessTTL <= 0 {
-		return ServerConfig{}, sectionErr(
-			name,
+	c.DBUser = os.Getenv("POSTGRES_USER")
+	c.DBName = os.Getenv("POSTGRES_DB")
+	c.DBPassword = os.Getenv("POSTGRES_PASSWORD")
+
+	if tc.AccessTTL <= 0 {
+		return Config{}, fmt.Errorf(
 			"access_ttl property should be bigger than 0",
 		)
 	}
-	out.AccessTTL = s.AccessTTL
+	c.AccessTTL = tc.AccessTTL
 
-	if s.RefreshTTL <= 0 {
-		return ServerConfig{}, sectionErr(
-			name,
+	if tc.RefreshTTL <= 0 {
+		return Config{}, fmt.Errorf(
 			"refresh_ttl property should be bigger than 0",
 		)
 	}
-	out.RefreshTTL = s.RefreshTTL
+	c.RefreshTTL = tc.RefreshTTL
 
-	return out, nil
+	c.LogLevel = level
+	c.LogFormat = format
+
+	return c, nil
 }
