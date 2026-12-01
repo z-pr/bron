@@ -12,12 +12,6 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
-const (
-	kindEmail = iota
-	kindPhone
-	kindNil
-)
-
 var (
 	ErrWrongEmailFormat  = errors.New("wrong email format")
 	ErrPhoneNumberLength = errors.New("phone number should be 10 chars long")
@@ -25,12 +19,7 @@ var (
 )
 
 type UserRepository interface {
-	GetCredentialsByEmail(
-		context.Context,
-		string,
-	) (domain.UserCredentials, error)
-
-	GetCredentialsByPhone(
+	GetCredentials(
 		context.Context,
 		string,
 	) (domain.UserCredentials, error)
@@ -58,21 +47,21 @@ type UserRepository interface {
 	RevokeSessionByTokenHash(context.Context, uuid.UUID, string) error
 }
 
-func classifyLogin(unq string) (uint8, string, error) {
+func canonicalizeLogin(unq string) (string, error) {
 	if strings.Contains(unq, "@") {
 		email, err := canonicalizeEmail(unq)
 		if err != nil {
-			return kindNil, "", err
+			return "", err
 		}
-		return kindEmail, email, nil
+		return email, nil
 	}
 
 	phone, err := canonicalizePhone(unq)
 	if err != nil {
-		return kindNil, "", err
+		return "", err
 	}
 
-	return kindPhone, phone, nil
+	return phone, nil
 }
 
 func canonicalizeEmail(email string) (string, error) {
