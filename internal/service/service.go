@@ -44,11 +44,18 @@ type UserRepository interface {
 	GetUserByID(context.Context, uuid.UUID) (domain.UserSafe, error)
 	GetUserByEmail(context.Context, string) (domain.UserSafe, error)
 	GetUserByPhone(context.Context, string) (domain.UserSafe, error)
+	GetUserByIDPurge(context.Context, uuid.UUID) (domain.UserSafe, error)
+	GetUserByEmailPurge(context.Context, string) (domain.UserSafe, error)
+	GetUserByPhonePurge(context.Context, string) (domain.UserSafe, error)
 	GetUsers(context.Context, uint, uint) ([]domain.UserSafe, error)
+	UpdateUser(context.Context, uuid.UUID, domain.UserUpdate) error
+	UpdateUserPurge(context.Context, uuid.UUID, domain.UserUpdate) error
+	DeleteUser(context.Context, uuid.UUID) error
+	DeleteUserPurge(context.Context, uuid.UUID) error
 
 	CreateSession(context.Context, uuid.UUID, string) error
-	RefreshSession(context.Context, string, string) (domain.SessionOwner, error)
-	RevokeSession(context.Context, uuid.UUID, uuid.UUID) error
+	RefreshSession(context.Context, string, string) (uuid.UUID, error)
+	RevokeSessionByTokenHash(context.Context, uuid.UUID, string) error
 }
 
 func classifyLogin(unq string) (uint8, string, error) {
