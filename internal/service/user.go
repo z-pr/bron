@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
@@ -111,16 +112,7 @@ func (s *UserService) UpdateUser(
 	userID string,
 	u domain.UserUpdate,
 ) error {
-	uID, err := uuid.Parse(userID)
-	if err != nil {
-		return fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
-	}
-
-	return s.r.UpdateUser(ctx, uID, u)
+	return updateUser(ctx, s.r.UpdateUser, userID, u)
 }
 
 func (s *UserService) UpdateUserPurge(
@@ -128,16 +120,7 @@ func (s *UserService) UpdateUserPurge(
 	userID string,
 	u domain.UserUpdate,
 ) error {
-	uID, err := uuid.Parse(userID)
-	if err != nil {
-		return fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
-	}
-
-	return s.r.UpdateUserPurge(ctx, uID, u)
+	return updateUser(ctx, s.r.UpdateUserPurge, userID, u)
 }
 
 func (s *UserService) DeleteUser(ctx context.Context, userID string) error {
@@ -167,4 +150,47 @@ func (s *UserService) DeleteUserPurge(
 	}
 
 	return s.r.DeleteUserPurge(ctx, uID)
+}
+
+func updateUser(
+	ctx context.Context,
+	f func(context.Context, uuid.UUID, domain.UserUpdate) error,
+	userID string,
+	u domain.UserUpdate,
+) error {
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf(
+			"%w: %v",
+			ErrInvalidUUIDFormat,
+			err,
+		)
+	}
+
+	if u.Email != nil {
+		email, err := canonicalizeEmail(*u.Email)
+		if err != nil {
+			return err
+		}
+		*u.Email = email
+	}
+
+	if u.Phone != nil {
+		phone, err := canonicalizePhone(*u.Phone)
+		if err != nil {
+			return err
+		}
+		*u.Phone = phone
+	}
+
+	if u.Name != nil {
+		name := strings.TrimSpace(*u.Name)
+		if name == "" {
+			return fmt.Errorf("name should be at least 3 chars long")
+		}
+
+		*u.Name = strings.Split(name, " ")[0]
+	}
+
+	return f(ctx, uID, u)
 }
