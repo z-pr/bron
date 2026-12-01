@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 	"unsafe"
 	"uuid"
@@ -13,69 +14,73 @@ import (
 
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
-type TokenResponse struct {
-	Access  string
-	Refresh string
-}
-
 type AuthService struct {
 	r UserRepository
 
-	accessSecret, refreshSecret string
+	accessSecret  string
+	refreshSecret string
+
+	accessTTL time.Duration
 }
 
 func NewAuthService(
 	r UserRepository,
-	accessSecret, refreshSecret string,
+	accessSecret string,
+	refreshSecret string,
+	accessTTL time.Duration,
 ) AuthService {
-	return AuthService{r, accessSecret, refreshSecret}
+	return AuthService{r, accessSecret, refreshSecret, accessTTL}
 }
 
 func (s *AuthService) Login(
 	ctx context.Context,
 	u domain.UserLoginRequest,
-) (TokenResponse, error) {
+) (domain.TokenResponse, error) {
 	var user domain.UserCredentials
 	var err error
 
-	switch u.Kind {
+	kind, unq, err := classifyLogin(u.Unq)
+	if err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	switch kind {
 	case kindEmail:
-		user, err = s.r.GetCredentialsByEmail(ctx, u.Unq)
+		user, err = s.r.GetCredentialsByEmail(ctx, unq)
 	case kindPhone:
-		user, err = s.r.GetCredentialsByPhone(ctx, u.Unq)
+		user, err = s.r.GetCredentialsByPhone(ctx, unq)
 	}
 
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	ok, err := cred.CompareHashAndPassword(user.PasswordHash, u.Password)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	if !ok {
-		return TokenResponse{}, ErrInvalidCredentials
+		return domain.TokenResponse{}, ErrInvalidCredentials
 	}
 
 	accessToken, err := cred.GenerateToken(
 		user.ID,
-		user.Role,
-		time.Minute*15,
+		s.accessTTL,
 		s.accessSecret,
 	)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	refreshToken, err := cred.RandomToken(20)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	refHash, err := cred.RefreshTokenHash(refreshToken, s.refreshSecret)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	err = s.r.CreateSession(
@@ -84,10 +89,10 @@ func (s *AuthService) Login(
 		refHash,
 	)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
-	return TokenResponse{
+	return domain.TokenResponse{
 		Access:  accessToken,
 		Refresh: refreshToken,
 	}, nil
@@ -96,46 +101,54 @@ func (s *AuthService) Login(
 func (s *AuthService) Register(
 	ctx context.Context,
 	u domain.UserRegisterRequest,
-) (TokenResponse, error) {
+) (domain.TokenResponse, error) {
 	refreshToken, err := cred.RandomToken(20)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	refHash, err := cred.RefreshTokenHash(refreshToken, s.refreshSecret)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	ph, err := cred.GenerateHash(u.Password, &cred.DefaultParams)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
+	}
+
+	email, err := canonicalizeEmail(u.Email)
+	if err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	phone, err := canonicalizePhone(u.Phone)
+	if err != nil {
+		return domain.TokenResponse{}, err
 	}
 
 	uc := domain.UserCreateDB{
-		Email:        u.Email,
-		Phone:        u.Phone,
+		Email:        email,
+		Phone:        phone,
 		PasswordHash: unsafe.String(unsafe.SliceData(ph), len(ph)),
-		Role:         domain.UserRole,
 		Name:         u.Name,
 	}
 
 	userID, err := s.r.CreateUserWithSession(ctx, uc, refHash)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	accessToken, err := cred.GenerateToken(
 		userID,
-		domain.UserRole,
-		time.Minute*15,
+		s.accessTTL,
 		s.accessSecret,
 	)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
-	return TokenResponse{
+	return domain.TokenResponse{
 		Access:  accessToken,
 		Refresh: refreshToken,
 	}, nil
@@ -144,38 +157,37 @@ func (s *AuthService) Register(
 func (s *AuthService) Refresh(
 	ctx context.Context,
 	token string,
-) (TokenResponse, error) {
+) (domain.TokenResponse, error) {
 	oldRefHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	newToken, err := cred.RandomToken(20)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	newRefHash, err := cred.RefreshTokenHash(newToken, s.refreshSecret)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
-	owner, err := s.r.RefreshSession(ctx, oldRefHash, newRefHash)
+	id, err := s.r.RefreshSession(ctx, oldRefHash, newRefHash)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
 	accessToken, err := cred.GenerateToken(
-		owner.ID,
-		owner.Role,
-		time.Minute*15,
+		id,
+		s.accessTTL,
 		s.accessSecret,
 	)
 	if err != nil {
-		return TokenResponse{}, err
+		return domain.TokenResponse{}, err
 	}
 
-	return TokenResponse{
+	return domain.TokenResponse{
 		Access:  accessToken,
 		Refresh: newToken,
 	}, nil
@@ -183,7 +195,17 @@ func (s *AuthService) Refresh(
 
 func (s *AuthService) RevokeSession(
 	ctx context.Context,
-	sessID, userID uuid.UUID,
+	userID, token string,
 ) error {
-	return s.r.RevokeSession(ctx, sessID, userID)
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("cannot parse UUID: %s", err)
+	}
+
+	tokenHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
+	if err != nil {
+		return err
+	}
+
+	return s.r.RevokeSessionByTokenHash(ctx, uID, tokenHash)
 }
