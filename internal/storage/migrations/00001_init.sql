@@ -1,20 +1,19 @@
 -- +goose Up
-CREATE TYPE user_role AS ENUM ('user', 'admin');
 
 -- user specific
 CREATE TABLE users(
 	id UUID PRIMARY KEY DEFAULT uuidv7(),
 
-	email VARCHAR(254) NOT NULL UNIQUE,
-	phone_number VARCHAR(10) NOT NULL UNIQUE,
-	password_hash TEXT NOT NULL,
+	email VARCHAR(254) UNIQUE,
+	phone_number VARCHAR(10) UNIQUE,
+	password_hash TEXT,
 
-	first_name VARCHAR(30) NOT NULL,
-
-	role user_role NOT NULL DEFAULT 'user',
+	first_name VARCHAR(30),
 
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	updated_at TIMESTAMPTZ
+	updated_at TIMESTAMPTZ,
+    
+    purge_at TIMESTAMPTZ
 );
 
 CREATE TABLE accounts(
@@ -43,7 +42,7 @@ CREATE TABLE sessions(
 	token_hash TEXT NOT NULL UNIQUE,
 
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	expires_at TIMESTAMPTZ NOT NULL,
+	expires_at TIMESTAMPTZ,
 
 	CHECK (expires_at > created_at)
 );
