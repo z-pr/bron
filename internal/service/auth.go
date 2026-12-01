@@ -36,21 +36,12 @@ func (s *AuthService) Login(
 	ctx context.Context,
 	u domain.UserLoginRequest,
 ) (domain.TokenResponse, error) {
-	var user domain.UserCredentials
-	var err error
-
-	kind, unq, err := classifyLogin(u.Unq)
+	unq, err := canonicalizeLogin(u.Unq)
 	if err != nil {
 		return domain.TokenResponse{}, err
 	}
 
-	switch kind {
-	case kindEmail:
-		user, err = s.r.GetCredentialsByEmail(ctx, unq)
-	case kindPhone:
-		user, err = s.r.GetCredentialsByPhone(ctx, unq)
-	}
-
+	user, err := s.r.GetCredentials(ctx, unq)
 	if err != nil {
 		return domain.TokenResponse{}, err
 	}
