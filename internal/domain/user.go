@@ -6,11 +6,10 @@ import (
 	"uuid"
 )
 
-const (
-	UserRole    = "user"
-	ManagerRole = "manager"
-	AdminRole   = "admin"
-)
+type TokenResponse struct {
+	Access  string `json:"access_token"`
+	Refresh string `json:"refresh_token"`
+}
 
 type User struct {
 	CreatedAt time.Time
@@ -19,54 +18,50 @@ type User struct {
 	Email        string
 	Phone        string
 	PasswordHash string
-	Role         string
 	Name         string
 
 	ID uuid.UUID
 }
 
 type UserSafe struct {
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt *time.Time `json:"updated_at"`
+	PurgeAt   *time.Time `json:"purge_at,omitempty"`
 
-	Email string
-	Phone string
-	Name  string
+	Email string `json:"email"`
+	Phone string `json:"phone_number"`
+	Name  string `json:"name"`
 
-	ID uuid.UUID
+	ID uuid.UUID `json:"id"`
 }
 
 type UserCredentials struct {
-	Role         string
 	PasswordHash string
 
 	ID uuid.UUID
 }
 
 type UserLoginRequest struct {
-	Unq      string
-	Password string
-
-	Kind uint8
+	Unq      string `json:"unq"`
+	Password string `json:"password"`
 }
 
 type UserRegisterRequest struct {
-	Name     string
-	Email    string
-	Phone    string
-	Password string
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Phone    string `json:"phone_number"`
+	Password string `json:"password"`
 }
 
 type UserCreateDB struct {
 	Email        string
 	Phone        string
 	PasswordHash string
-	Role         string
 	Name         string
 }
 
 type UserUpdate struct {
-	Email string
-	Phone string
-	Name  string
+	Email *string `json:"email"`
+	Phone *string `json:"phone_number"`
+	Name  *string `json:"name"`
 }
