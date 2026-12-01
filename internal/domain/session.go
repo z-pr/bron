@@ -15,11 +15,6 @@ type Session struct {
 	UserID uuid.UUID
 }
 
-type SessionOwner struct {
-	Role string
-	ID   uuid.UUID
-}
-
 type SessionSafe struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
