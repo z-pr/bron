@@ -29,3 +29,8 @@ type ActivationLink struct {
 	StaffID uuid.UUID `json:"staff_id"`
 	ID      uuid.UUID `json:"id"`
 }
+
+type ActivationLinkCreated struct {
+	LinkID uuid.UUID `json:"link_id"`
+	Secret string    `json:"secret"`
+}
