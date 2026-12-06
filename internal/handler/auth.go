@@ -3,122 +3,218 @@ package handler
 
 import (
 	"context"
-	"encoding/json/v2"
-	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/router"
 )
 
+const requestTimeout = 3 * time.Second
+
 type AuthService interface {
 	Login(
 		context.Context,
+		netip.Addr,
 		domain.UserLoginRequest,
 	) (domain.TokenResponse, error)
 
 	Register(
 		context.Context,
+		netip.Addr,
 		domain.UserRegisterRequest,
 	) (domain.TokenResponse, error)
 
-	RevokeSession(context.Context, string, string) error
+	Refresh(context.Context, string) (domain.TokenResponse, error)
+
+	RevokeSession(context.Context, uuid.UUID, string) error
 }
 
-type AuthHandler struct {
-	s AuthService
-}
-
-func NewAuthHandler(
+func RegisterAuthHandler(
 	s AuthService,
 	r *chi.Mux,
 	accessSecret string,
-) AuthHandler {
-	ah := AuthHandler{s}
-
+) {
 	r.Route("/auth", func(r chi.Router) {
-		r.Post("/login", ah.Login)
-		r.Post("/register", ah.Register)
+		r.Post("/login", login(s))
+		r.Post("/register", register(s))
+		// No access token here: an expired one is the usual reason to refresh.
+		r.Post("/refresh", refresh(s))
 
-		r.With(router.Auth(accessSecret)).Get("/logout", ah.Logout)
+		r.With(router.Auth(accessSecret)).Get("/logout", logout(s))
 	})
-
-	return ah
 }
 
-func (h AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
-	refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
-	if refTok == "" {
-		http.Error(w, "missing Refresh-Token", http.StatusUnauthorized)
-		return
-	}
-
-	claims, ok := router.ClaimsFromContext(r.Context())
-	if !ok {
-		http.Error(
-			w,
-			"server error: no claims in context",
-			http.StatusInternalServerError,
-		)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), time.Second*5)
-	defer cancel()
-	if err := h.s.RevokeSession(ctx, claims.Subject, refTok); err != nil {
-		http.Error(w, fmt.Sprintf("err: %s", err), http.StatusBadRequest)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+func callContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), requestTimeout)
 }
 
-func (h AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
-	var req domain.UserRegisterRequest
-
-	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		http.Error(w, "cannot unmarshal json", http.StatusBadRequest)
-		return
-	}
-	defer r.Body.Close()
-
-	ctx, cancel := context.WithTimeout(r.Context(), time.Second*5)
-	defer cancel()
-	tr, err := h.s.Register(ctx, req)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("err: %s", err), http.StatusBadRequest)
-		return
+func clientIP(r *http.Request) netip.Addr {
+	ip := middleware.GetClientIPAddr(r.Context())
+	if !ip.IsValid() {
+		return netip.IPv4Unspecified()
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if err := json.MarshalWrite(w, tr); err != nil {
+	return ip.WithZone("").Unmap()
+}
+
+func logout(s AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
+		if refTok == "" {
+			writeError(w, r, invalidFields(*fieldRequired("Refresh-Token",
+				"Укажите заголовок Refresh-Token с токеном выхода.")))
+			return
+		}
+
+		uID, ok := claimsOf(r)
+		if !ok {
+			writeError(w, r, newError(Internal, "internal", internalMessage))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		if err := s.RevokeSession(ctx, uID, refTok); err != nil {
+			writeError(w, r, err)
+			return
+		}
+
+		writeNoContent(w, r)
 	}
 }
 
-func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
-	var req domain.UserLoginRequest
+func register(s AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req domain.UserRegisterRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
 
-	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		http.Error(w, "cannot unmarshal json", http.StatusBadRequest)
-		return
+		var fields []FieldError
+
+		// A field is appended only when it failed; on success the normalised
+		// value replaces the raw one, so the service receives clean data.
+		if name, fe := validName(req.Name); fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			req.Name = name
+		}
+
+		if email, fe := validEmail("email", req.Email); fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			req.Email = email
+		}
+
+		if phone, fe := validPhone("phone_number", req.Phone); fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			req.Phone = phone
+		}
+
+		if fe := validPassword("password", req.Password); fe != nil {
+			fields = append(fields, *fe)
+		}
+
+		if len(fields) > 0 {
+			writeError(w, r, invalidFields(fields...))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		tr, err := s.Register(ctx, clientIP(r), req)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+
+		writeJSON(w, r, tr)
 	}
-	defer r.Body.Close()
+}
 
-	ctx, cancel := context.WithTimeout(r.Context(), time.Second*5)
-	defer cancel()
-	tr, err := h.s.Login(ctx, req)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("err: %s", err), http.StatusBadRequest)
-		return
+// refresh rotates the refresh token and returns a fresh pair. The old token
+// stops working in the same database statement, so a replayed one is rejected.
+func refresh(s AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req domain.UserRefreshRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+
+		token := strings.TrimSpace(req.Refresh)
+		if token == "" {
+			writeError(w, r, invalidFields(*fieldRequired("refresh_token",
+				"Укажите refresh_token.")))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		tr, err := s.Refresh(ctx, token)
+		if err != nil {
+			writeError(w, r, refreshFailure(err))
+			return
+		}
+
+		writeJSON(w, r, tr)
 	}
+}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if err := json.MarshalWrite(w, tr); err != nil {
+func login(s AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req domain.UserLoginRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+
+		var fields []FieldError
+
+		unq := strings.TrimSpace(req.Unq)
+		switch {
+		case unq == "":
+			fields = append(fields, *fieldRequired("unq",
+				"Укажите почту или номер телефона."))
+		case strings.Contains(unq, "@"):
+			if normalized, fe := validEmail("unq", unq); fe != nil {
+				fields = append(fields, *fe)
+			} else {
+				unq = normalized
+			}
+		default:
+			if normalized, fe := validPhone("unq", unq); fe != nil {
+				fields = append(fields, *fe)
+			} else {
+				unq = normalized
+			}
+		}
+
+		if fe := validPassword("password", req.Password); fe != nil {
+			fields = append(fields, *fe)
+		}
+
+		if len(fields) > 0 {
+			writeError(w, r, invalidFields(fields...))
+			return
+		}
+
+		req.Unq = unq
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		tr, err := s.Login(ctx, clientIP(r), req)
+		if err != nil {
+			writeError(w, r, maskLoginFailure(err))
+			return
+		}
+
+		writeJSON(w, r, tr)
 	}
 }
