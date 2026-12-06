@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,4 +154,47 @@ func deref(p *string, fallback string) string {
 		return fallback
 	}
 	return *p
+}
+
+func TestLoadLinkSecret(t *testing.T) {
+	t.Setenv("TEST_ACCESS_KEY", "access-secret-0123456789")
+	t.Setenv("TEST_REFRESH_KEY", "refresh-secret-0123456789")
+
+	writeCfg := func(extra string) string {
+		path := filepath.Join(t.TempDir(), "bron.toml")
+		body := `addr = ":8080"
+access_env_key = "TEST_ACCESS_KEY"
+refresh_env_key = "TEST_REFRESH_KEY"
+access_ttl = "15m"
+refresh_ttl = "360h"
+` + extra
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Setenv("BRON_CONFIG", writeCfg(""))
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("without link_secret_env: %v", err)
+	}
+	if cfg.LinkSecret != "" {
+		t.Errorf("LinkSecret = %q, want empty", cfg.LinkSecret)
+	}
+
+	t.Setenv("TEST_LINK_KEY", "short")
+	t.Setenv("BRON_CONFIG", writeCfg(`link_secret_env = "TEST_LINK_KEY"`+"\n"))
+	if _, err := Load(); err == nil {
+		t.Error("short link secret accepted")
+	}
+
+	t.Setenv("TEST_LINK_KEY", "link-secret-0123456789")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("valid link secret: %v", err)
+	}
+	if cfg.LinkSecret != "link-secret-0123456789" {
+		t.Errorf("LinkSecret = %q", cfg.LinkSecret)
+	}
 }

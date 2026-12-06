@@ -2,6 +2,7 @@ addr = ":4489"
 
 access_env_key = "ACCESS_SECRET"
 refresh_env_key = "REFRESH_SECRET"
+link_secret_env = "LINK_SECRET"
 
 # Environment variables holding the single admin account. Only the names live
 # here; the values stay in the environment. With either missing at runtime no

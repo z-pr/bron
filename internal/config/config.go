@@ -42,6 +42,7 @@ type Config struct {
 
 	AccessSecret  string
 	RefreshSecret string
+	LinkSecret    string
 
 	DBHost     string
 	DBPort     string
@@ -72,6 +73,7 @@ type tomlConfig struct {
 
 	AccessEnvKey  string `toml:"access_env_key"`
 	RefreshEnvKey string `toml:"refresh_env_key"`
+	LinkSecretEnv string `toml:"link_secret_env"`
 
 	// Names of the environment variables holding the single admin's login and
 	// password. The values themselves stay out of the file.
@@ -172,6 +174,17 @@ func Load() (Config, error) {
 		)
 	}
 	c.RefreshSecret = refSec
+
+	if tc.LinkSecretEnv != "" {
+		linkSec := os.Getenv(tc.LinkSecretEnv)
+		if len(linkSec) < minKeyLength {
+			return Config{}, fmt.Errorf(
+				"link_secret should be at least %d chars long",
+				minKeyLength,
+			)
+		}
+		c.LinkSecret = linkSec
+	}
 
 	c.DBUser = os.Getenv("POSTGRES_USER")
 	c.DBName = os.Getenv("POSTGRES_DB")
