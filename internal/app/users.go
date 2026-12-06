@@ -1,9 +1,8 @@
-package main
+package app
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"time"
@@ -18,44 +17,31 @@ import (
 	"github.com/z-pr/bron/internal/storage"
 )
 
-func main() {
+func RunUsers() error {
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	lg, err := logger.New(cfg.LogLevel, cfg.LogFormat)
-	if err != nil {
-		log.Fatal(err)
+	if _, err := logger.Init(cfg.LogLevel, cfg.LogFormat); err != nil {
+		return err
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 
-	ppCtx, stop := context.WithTimeout(ctx, time.Second*5)
-	defer stop()
-	pp, err := storage.NewPostgresPool(
-		ppCtx,
-		fmt.Sprintf(
-			"postgres://%s:%s@localhost:5432/%s?sslmode=disable",
-			cfg.DBUser,
-			cfg.DBPassword,
-			cfg.DBName,
-		),
-	)
+	pp, err := storage.NewPostgresPool(ctx, dsn(cfg))
 	if err != nil {
-		lg.Error(err.Error())
-		os.Exit(1)
+		return fmt.Errorf("postgres pool: %w", err)
 	}
+	defer pp.Close()
 
 	if err := storage.Migrate(pp); err != nil {
-		lg.Error(err.Error())
-		os.Exit(1)
+		return fmt.Errorf("migrate: %w", err)
 	}
 
-	r := router.New()
-
-	s := server.New(cfg.Addr, r, lg)
+	r := router.New(cfg.RateLimit)
+	s := server.New(cfg.Addr, r)
 
 	ur := repository.NewUserRepository(pp, cfg.RefreshTTL)
 
@@ -68,7 +54,7 @@ func main() {
 
 	us := service.NewUserService(&ur)
 
-	_ = handler.NewAuthHandler(&as, r, cfg.AccessSecret)
+	handler.RegisterAuthHandler(&as, r, cfg.AccessSecret)
 	handler.RegisterMeHandler(&us, r, cfg.AccessSecret)
 
 	errCh := make(chan error, 1)
@@ -78,14 +64,26 @@ func main() {
 
 	select {
 	case <-ctx.Done():
-		cancel()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
-		defer cancel()
-		s.Shutdown(ctx)
-		pp.Close()
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancelShutdown()
+
+		if err := s.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shutdown: %w", err)
+		}
+		return nil
+
 	case err := <-errCh:
-		lg.Error(err.Error())
-		cancel()
-		pp.Close()
+		return fmt.Errorf("serve: %w", err)
 	}
+}
+
+func dsn(cfg config.Config) string {
+	return fmt.Sprintf(
+		"postgres://%s:%s@%s:%s/%s?sslmode=disable",
+		cfg.DBUser,
+		cfg.DBPassword,
+		cfg.DBHost,
+		cfg.DBPort,
+		cfg.DBName,
+	)
 }
