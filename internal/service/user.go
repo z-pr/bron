@@ -2,15 +2,11 @@ package service
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"strings"
 	"uuid"
 
+	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
 )
-
-var ErrInvalidUUIDFormat = errors.New("invalid UUID format")
 
 type UserService struct {
 	r UserRepository
@@ -20,177 +16,115 @@ func NewUserService(r UserRepository) UserService {
 	return UserService{r}
 }
 
-func (s *UserService) GetUserByID(
-	ctx context.Context,
-	userID string,
-) (domain.UserSafe, error) {
-	uID, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.UserSafe{}, fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
-	}
-
-	return s.r.GetUserByID(ctx, uID)
-}
-
-func (s *UserService) GetUserByEmail(
-	ctx context.Context,
-	email string,
-) (domain.UserSafe, error) {
-	email, err := canonicalizeEmail(email)
-	if err != nil {
-		return domain.UserSafe{}, err
-	}
-
-	return s.r.GetUserByEmail(ctx, email)
-}
-
-func (s *UserService) GetUserByPhone(
-	ctx context.Context,
-	phone string,
-) (domain.UserSafe, error) {
-	phone, err := canonicalizePhone(phone)
-	if err != nil {
-		return domain.UserSafe{}, err
-	}
-
-	return s.r.GetUserByPhone(ctx, phone)
-}
-
 func (s *UserService) GetUserByIDPurge(
 	ctx context.Context,
-	userID string,
+	userID uuid.UUID,
 ) (domain.UserSafe, error) {
-	uID, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.UserSafe{}, fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
-	}
-
-	return s.r.GetUserByIDPurge(ctx, uID)
+	return s.r.GetUserByIDPurge(ctx, userID)
 }
 
-func (s *UserService) GetUserByEmailPurge(
-	ctx context.Context,
-	email string,
-) (domain.UserSafe, error) {
-	email, err := canonicalizeEmail(email)
-	if err != nil {
-		return domain.UserSafe{}, err
-	}
-
-	return s.r.GetUserByEmailPurge(ctx, email)
-}
-
-func (s *UserService) GetUserByPhonePurge(
-	ctx context.Context,
-	phone string,
-) (domain.UserSafe, error) {
-	phone, err := canonicalizePhone(phone)
-	if err != nil {
-		return domain.UserSafe{}, err
-	}
-
-	return s.r.GetUserByPhonePurge(ctx, phone)
-}
-
-func (s *UserService) GetUsers(
-	ctx context.Context,
-	offset, limit uint,
-) ([]domain.UserSafe, error) {
-	return s.r.GetUsers(ctx, offset, limit)
-}
-
-func (s *UserService) UpdateUser(
-	ctx context.Context,
-	userID string,
-	u domain.UserUpdate,
-) error {
-	return updateUser(ctx, s.r.UpdateUser, userID, u)
-}
-
+// UpdateUserPurge passes the update through as it arrived: which fields are
+// present, and whether their values are well-formed, is decided at the edge.
+// A nil pointer means "leave this column alone", which COALESCE in the
+// repository honours.
 func (s *UserService) UpdateUserPurge(
 	ctx context.Context,
-	userID string,
+	userID uuid.UUID,
 	u domain.UserUpdate,
 ) error {
-	return updateUser(ctx, s.r.UpdateUserPurge, userID, u)
+	return s.r.UpdateUserPurge(ctx, userID, u)
 }
 
-func (s *UserService) DeleteUser(ctx context.Context, userID string) error {
-	uID, err := uuid.Parse(userID)
+// UpdatePassword also expires every live session of the account, so a stolen
+// refresh token stops working the moment the password is changed. The access
+// token of the caller keeps working until its own expiry: it is a stateless
+// JWT with no reference to a session row, which is why this cannot revoke it.
+func (s *UserService) UpdatePassword(
+	ctx context.Context,
+	id uuid.UUID,
+	pass string,
+) error {
+	passHash, err := cred.GenerateHash(pass, &cred.DefaultParams)
 	if err != nil {
-		return fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
+		return err
 	}
 
-	return s.r.DeleteUser(ctx, uID)
+	return s.r.UpdatePasswordAndRevokeSessions(ctx, id, string(passHash))
 }
 
 func (s *UserService) DeleteUserPurge(
 	ctx context.Context,
-	userID string,
+	userID uuid.UUID,
 ) error {
-	uID, err := uuid.Parse(userID)
-	if err != nil {
-		return fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
-	}
-
-	return s.r.DeleteUserPurge(ctx, uID)
+	return s.r.DeleteUserPurge(ctx, userID)
 }
 
-func updateUser(
+func (s *UserService) GetSession(
 	ctx context.Context,
-	f func(context.Context, uuid.UUID, domain.UserUpdate) error,
-	userID string,
-	u domain.UserUpdate,
-) error {
-	uID, err := uuid.Parse(userID)
+	id uuid.UUID,
+	principalID uuid.UUID,
+) (domain.SessionList, error) {
+	sf, err := s.r.GetSessionSafe(ctx, id, principalID)
 	if err != nil {
-		return fmt.Errorf(
-			"%w: %v",
-			ErrInvalidUUIDFormat,
-			err,
-		)
+		return domain.SessionList{}, err
 	}
 
-	if u.Email != nil {
-		email, err := canonicalizeEmail(*u.Email)
-		if err != nil {
-			return err
-		}
-		*u.Email = email
-	}
+	return domain.SessionList{
+		CreatedAt: sf.CreatedAt,
+		ExpiresAt: sf.ExpiresAt,
+		IP:        sf.IP,
+		ID:        sf.ID,
+	}, nil
+}
 
-	if u.Phone != nil {
-		phone, err := canonicalizePhone(*u.Phone)
-		if err != nil {
-			return err
-		}
-		*u.Phone = phone
-	}
+func (s *UserService) GetUserSessionsPurge(
+	ctx context.Context,
+	id uuid.UUID,
+	offset, limit uint64,
+) ([]domain.SessionList, error) {
+	return s.r.GetUserSessionsPurge(ctx, id, offset, limit)
+}
 
-	if u.Name != nil {
-		name := strings.TrimSpace(*u.Name)
-		if name == "" {
-			return fmt.Errorf("name should be at least 3 chars long")
-		}
+func (s *UserService) GetUsers(
+	ctx context.Context,
+	offset, limit uint64,
+) ([]domain.UserSafe, error) {
+	return s.r.GetUsers(ctx, offset, limit)
+}
 
-		*u.Name = strings.Split(name, " ")[0]
-	}
+func (s *UserService) GetAccountBalanceByUserID(
+	ctx context.Context,
+	id uuid.UUID,
+) (float64, error) {
+	return s.r.GetAccountBalanceByUserID(ctx, id)
+}
 
-	return f(ctx, uID, u)
+func (s *UserService) GetAccounts(
+	ctx context.Context,
+	offset, limit uint64,
+) ([]domain.Account, error) {
+	return s.r.GetAccounts(ctx, offset, limit)
+}
+
+func (s *UserService) GetTopUp(
+	ctx context.Context,
+	id uuid.UUID,
+) (domain.TopUp, error) {
+	return s.r.GetTopUp(ctx, id)
+}
+
+func (s *UserService) GetTopUpsByUserID(
+	ctx context.Context,
+	userID uuid.UUID,
+	offset, limit uint64,
+) ([]domain.TopUp, error) {
+	return s.r.GetTopUpsByUserID(ctx, userID, offset, limit)
+}
+
+func (s *UserService) GetTopUpsByAccountID(
+	ctx context.Context,
+	accountID uuid.UUID,
+	offset, limit uint64,
+) ([]domain.TopUp, error) {
+	return s.r.GetTopUpsByAccountID(ctx, accountID, offset, limit)
 }
