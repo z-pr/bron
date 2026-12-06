@@ -43,6 +43,7 @@ var expectedConstraints = []string{
 	"ck_activation_links_activated",
 	"uq_revoked_jtis_jti",
 	"ck_revoked_jtis_ttl",
+	"ck_activation_links_secret_hash",
 }
 
 var expectedIndexes = []string{
@@ -55,7 +56,7 @@ var expectedIndexes = []string{
 }
 
 // headVersion is the numeric part of the newest migration file.
-const headVersion int64 = 3
+const headVersion int64 = 4
 
 // droppedAfterVersionTwo is the 00001 index that 00002 replaces when it re-pins
 // sessions onto principals. Left behind, it would be a second index paying for
