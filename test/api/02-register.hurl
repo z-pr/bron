@@ -2,7 +2,7 @@
 
 # --- happy path: messy input is normalised before it is stored ---------------
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "  Anna   Petrowna ",
@@ -28,7 +28,7 @@ header "X-Request-Id" exists
 
 # The stored profile must hold the normalised values, not what was sent.
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -41,7 +41,7 @@ jsonpath "$.updated_at" exists
 
 # --- uniqueness ---------------------------------------------------------------
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Bob",
@@ -63,7 +63,7 @@ body not contains "duplicate key"
 # The phone registered as "+7 (916) 123-45-67" must collide in its bare form,
 # which is what proves the normalisation reached storage.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Bob",
@@ -82,7 +82,7 @@ jsonpath "$.error.fields[0].field" == "phone_number"
 
 # Every bad field comes back in one response, not just the first.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "A",
@@ -106,7 +106,7 @@ jsonpath "$.error.request_id" exists
 
 # A display-name address is not an identity.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Ivan",
@@ -124,7 +124,7 @@ jsonpath "$.error.fields[0].code" == "invalid_format"
 # An unknown member is rejected rather than silently dropped, so a typo like
 # "emial" cannot create an account with no address.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Typo",
@@ -141,7 +141,7 @@ jsonpath "$.error.fields[0].code" == "invalid_field"
 
 # Malformed JSON.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 `{"name":`
 
@@ -152,7 +152,7 @@ jsonpath "$.error.fields[0].code" == "malformed_json"
 
 # No body at all.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 
 HTTP 400
@@ -163,7 +163,7 @@ jsonpath "$.error.code" == "validation_failed"
 # Every failure above carries a request id, so a user can quote it in a report
 # and it can be found in the server log.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Req",

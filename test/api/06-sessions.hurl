@@ -1,6 +1,6 @@
 # Session listing and the pagination that used to panic the server.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Sessions Test",
@@ -14,7 +14,7 @@ HTTP 200
 access_token: jsonpath "$.access_token"
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "sessions@example.com",
@@ -24,7 +24,7 @@ Content-Type: application/json
 HTTP 200
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "sessions@example.com",
@@ -38,7 +38,7 @@ HTTP 200
 # Without parameters this used to answer 200 with an empty body and no
 # Content-Type, because limit and offset were joined with || instead of &&.
 
-GET {{BASE_URL}}/me/sessions
+GET {{USERS_URL}}/me/sessions
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -58,7 +58,7 @@ body not contains "token_hash"
 
 # limit alone must not demand an offset.
 
-GET {{BASE_URL}}/me/sessions?limit=5
+GET {{USERS_URL}}/me/sessions?limit=5
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -66,7 +66,7 @@ HTTP 200
 jsonpath "$" count == 3
 
 
-GET {{BASE_URL}}/me/sessions?limit=2
+GET {{USERS_URL}}/me/sessions?limit=2
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -79,7 +79,7 @@ jsonpath "$" count == 2
 # The second page starts where the first ended: OFFSET/LIMIT is only meaningful
 # with the ORDER BY that was added alongside it.
 
-GET {{BASE_URL}}/me/sessions?limit=2&offset=1
+GET {{USERS_URL}}/me/sessions?limit=2&offset=1
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -92,7 +92,7 @@ jsonpath "$[0].id" == "{{page1_second}}"
 # OFFSET/LIMIT pages above meaningful. Strict newest-first ordering is asserted
 # where it is produced, in TestGetUserSessionsPurgeOrdersNewestFirst.
 
-GET {{BASE_URL}}/me/sessions?limit=3
+GET {{USERS_URL}}/me/sessions?limit=3
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -106,7 +106,7 @@ jsonpath "$[0].id" != "{{second_id}}"
 
 # --- pagination errors --------------------------------------------------------
 
-GET {{BASE_URL}}/me/sessions?limit=abc
+GET {{USERS_URL}}/me/sessions?limit=abc
 Authorization: Bearer {{access_token}}
 
 HTTP 400
@@ -115,7 +115,7 @@ jsonpath "$.error.fields[0].field" == "limit"
 jsonpath "$.error.fields[0].code" == "invalid_number"
 
 
-GET {{BASE_URL}}/me/sessions?limit=0
+GET {{USERS_URL}}/me/sessions?limit=0
 Authorization: Bearer {{access_token}}
 
 HTTP 400
@@ -123,13 +123,13 @@ HTTP 400
 jsonpath "$.error.fields[0].code" == "too_small"
 
 
-GET {{BASE_URL}}/me/sessions?limit=-5
+GET {{USERS_URL}}/me/sessions?limit=-5
 Authorization: Bearer {{access_token}}
 
 HTTP 400
 
 
-GET {{BASE_URL}}/me/sessions?offset=nope
+GET {{USERS_URL}}/me/sessions?offset=nope
 Authorization: Bearer {{access_token}}
 
 HTTP 400
@@ -142,7 +142,7 @@ jsonpath "$.error.fields[0].field" == "offset"
 # "makeslice: cap out of range"; 100000000 reserved gigabytes of address space.
 # Both are clamped now, and the server must still answer afterwards.
 
-GET {{BASE_URL}}/me/sessions?limit=18446744073709551615
+GET {{USERS_URL}}/me/sessions?limit=18446744073709551615
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -150,7 +150,7 @@ HTTP 200
 jsonpath "$" count == 3
 
 
-GET {{BASE_URL}}/me/sessions?limit=100000000
+GET {{USERS_URL}}/me/sessions?limit=100000000
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -163,7 +163,7 @@ HTTP 200
 
 # --- single session by id -----------------------------------------------------
 
-GET {{BASE_URL}}/me/sessions?id={{newest_id}}
+GET {{USERS_URL}}/me/sessions?id={{newest_id}}
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -173,7 +173,7 @@ jsonpath "$.ip" == "127.0.0.1"
 jsonpath "$.expires_at" exists
 
 
-GET {{BASE_URL}}/me/sessions?id=not-a-uuid
+GET {{USERS_URL}}/me/sessions?id=not-a-uuid
 Authorization: Bearer {{access_token}}
 
 HTTP 400
@@ -184,7 +184,7 @@ jsonpath "$.error.fields[0].code" == "invalid_uuid"
 
 # A well-formed but unknown id is a missing session, not a silent empty 200.
 
-GET {{BASE_URL}}/me/sessions?id=00000000-0000-0000-0000-000000000000
+GET {{USERS_URL}}/me/sessions?id=00000000-0000-0000-0000-000000000000
 Authorization: Bearer {{access_token}}
 
 HTTP 404
@@ -192,7 +192,7 @@ HTTP 404
 jsonpath "$.error.code" == "session_not_found"
 
 
-GET {{BASE_URL}}/me/sessions?id={{newest_id}}&limit=5
+GET {{USERS_URL}}/me/sessions?id={{newest_id}}&limit=5
 Authorization: Bearer {{access_token}}
 
 HTTP 400
@@ -202,6 +202,6 @@ jsonpath "$.error.fields[0].code" == "conflicting_params"
 
 # Without a token the whole subtree is closed.
 
-GET {{BASE_URL}}/me/sessions
+GET {{USERS_URL}}/me/sessions
 
 HTTP 401

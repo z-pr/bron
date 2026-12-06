@@ -1,6 +1,6 @@
 # Sign-in: identifier normalisation and the enumeration guard.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Login Test",
@@ -14,7 +14,7 @@ HTTP 200
 
 # --- every spelling of the same identifier must work --------------------------
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "login@example.com",
@@ -27,7 +27,7 @@ jsonpath "$.access_token" exists
 jsonpath "$.refresh_token" exists
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "LOGIN@Example.COM",
@@ -37,7 +37,7 @@ Content-Type: application/json
 HTTP 200
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "9165550011",
@@ -47,7 +47,7 @@ Content-Type: application/json
 HTTP 200
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "+79165550011",
@@ -57,7 +57,7 @@ Content-Type: application/json
 HTTP 200
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "8 (916) 555-00-11",
@@ -72,7 +72,7 @@ HTTP 200
 # status, same code, same message. The previous build answered "user not found:
 # no rows in result set" for one and "invalid credentials" for the other.
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "login@example.com",
@@ -86,7 +86,7 @@ jsonpath "$.error.message" == "Неверная почта, телефон ил�
 body not contains "no rows"
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "nobody@nowhere.invalid",
@@ -100,7 +100,7 @@ jsonpath "$.error.message" == "Неверная почта, телефон ил�
 body not contains "not found"
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "9160009999",
@@ -115,7 +115,7 @@ jsonpath "$.error.message" == "Неверная почта, телефон ил�
 
 # --- request validation -------------------------------------------------------
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "",
@@ -128,7 +128,7 @@ jsonpath "$.error.fields[0].field" == "unq"
 jsonpath "$.error.fields[0].code" == "required"
 
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "login@example.com",
@@ -144,7 +144,7 @@ jsonpath "$.error.fields[0].code" == "too_short"
 # A malformed identifier is a request problem, not a credential problem: it must
 # stay 400 and not be masked into the 401 above.
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "123",

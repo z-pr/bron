@@ -28,7 +28,7 @@ type MeService interface {
 
 func RegisterMeHandler(
 	s MeService,
-	r *chi.Mux,
+	r chi.Router,
 	accessSecret string,
 ) {
 	r.Route("/me", func(r chi.Router) {

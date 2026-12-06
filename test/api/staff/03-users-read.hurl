@@ -7,7 +7,7 @@ HTTP 200
 [Captures]
 admin_access: jsonpath "$.access_token"
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 {
   "name": "Client One",
   "email": "staffread@example.com",
@@ -18,13 +18,13 @@ HTTP 200
 [Captures]
 user_access: jsonpath "$.access_token"
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{user_access}}
 HTTP 200
 [Captures]
 user_id: jsonpath "$.id"
 
-GET {{BASE_URL}}/me/sessions
+GET {{USERS_URL}}/me/sessions
 Authorization: Bearer {{user_access}}
 HTTP 200
 [Captures]

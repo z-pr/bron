@@ -27,7 +27,10 @@ type StaffAuthService interface {
 }
 
 type StaffService interface {
-	CreateStaff(context.Context, domain.StaffCreate) (uuid.UUID, error)
+	CreateStaff(
+		context.Context,
+		domain.StaffCreate,
+	) (domain.ActivationLinkCreated, error)
 
 	GetStaffByID(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByLogin(context.Context, string) (domain.StaffSafe, error)
@@ -88,19 +91,29 @@ type staffCreateRequest struct {
 	LastName  *string `json:"last_name"`
 }
 
-type activationLinkCreatedResponse struct {
-	LinkID uuid.UUID `json:"link_id"`
-}
-
 type accountBalanceResponse struct {
 	Balance float64 `json:"balance"`
+}
+
+func MountStaff(
+	r chi.Router,
+	auth StaffAuthService,
+	staff StaffService,
+	users StaffUserService,
+	links ActivationLinkService,
+	accessSecret string,
+) {
+	r.Route("/staff", func(r chi.Router) {
+		RegisterStaffHandler(auth, staff, users, r, accessSecret)
+		RegisterActivationLinkHandler(links, r, accessSecret)
+	})
 }
 
 func RegisterStaffHandler(
 	auth StaffAuthService,
 	staff StaffService,
 	users StaffUserService,
-	r *chi.Mux,
+	r chi.Router,
 	accessSecret string,
 ) {
 	r.Route("/auth", func(r chi.Router) {
@@ -140,13 +153,11 @@ func RegisterStaffHandler(
 		r.Use(router.Auth(accessSecret))
 		r.Use(router.RequireRole(domain.RoleAdmin))
 
-		r.Route("/staff", func(r chi.Router) {
-			r.Post("/", createStaff(staff))
-			r.Get("/", listStaff(staff))
-			r.Get("/{id}", getStaffByID(staff))
-			r.Post("/{id}/block", blockStaff(staff))
-			r.Post("/{id}/unblock", unblockStaff(staff))
-		})
+		r.Post("/", createStaff(staff))
+		r.Get("/", listStaff(staff))
+		r.Get("/{id}", getStaffByID(staff))
+		r.Post("/{id}/block", blockStaff(staff))
+		r.Post("/{id}/unblock", unblockStaff(staff))
 	})
 }
 
@@ -552,7 +563,7 @@ func createStaff(s StaffService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		linkID, err := s.CreateStaff(ctx, domain.StaffCreate{
+		created, err := s.CreateStaff(ctx, domain.StaffCreate{
 			Login:     login,
 			FirstName: firstName,
 			LastName:  lastName,
@@ -562,7 +573,7 @@ func createStaff(s StaffService) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, r, activationLinkCreatedResponse{LinkID: linkID})
+		writeJSON(w, r, created)
 	}
 }
 

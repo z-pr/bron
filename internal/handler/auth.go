@@ -36,9 +36,21 @@ type AuthService interface {
 	RevokeSession(context.Context, uuid.UUID, string) error
 }
 
+func MountUsers(
+	r chi.Router,
+	auth AuthService,
+	me MeService,
+	accessSecret string,
+) {
+	r.Route("/users", func(r chi.Router) {
+		RegisterAuthHandler(auth, r, accessSecret)
+		RegisterMeHandler(me, r, accessSecret)
+	})
+}
+
 func RegisterAuthHandler(
 	s AuthService,
-	r *chi.Mux,
+	r chi.Router,
 	accessSecret string,
 ) {
 	r.Route("/auth", func(r chi.Router) {

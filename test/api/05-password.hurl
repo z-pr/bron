@@ -1,6 +1,6 @@
 # Password change and the session revocation that must come with it.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Password Test",
@@ -16,7 +16,7 @@ access_token: jsonpath "$.access_token"
 
 # A second session, so the revocation has more than one row to prove itself on.
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "password@example.com",
@@ -31,7 +31,7 @@ second_refresh: jsonpath "$.refresh_token"
 # --- validation ---------------------------------------------------------------
 # Was HTTP 500 with "some err: password should be 8-30 chars".
 
-PUT {{BASE_URL}}/me/password
+PUT {{USERS_URL}}/me/password
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -44,7 +44,7 @@ jsonpath "$.error.fields[0].field" == "new_password"
 jsonpath "$.error.fields[0].code" == "too_short"
 
 
-PUT {{BASE_URL}}/me/password
+PUT {{USERS_URL}}/me/password
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -56,7 +56,7 @@ HTTP 400
 jsonpath "$.error.fields[0].code" == "too_long"
 
 
-PUT {{BASE_URL}}/me/password
+PUT {{USERS_URL}}/me/password
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {}
@@ -66,7 +66,7 @@ HTTP 400
 jsonpath "$.error.fields[0].code" == "required"
 
 
-PUT {{BASE_URL}}/me/password
+PUT {{USERS_URL}}/me/password
 Content-Type: application/json
 {
   "new_password": "correcthorse"
@@ -77,7 +77,7 @@ HTTP 401
 
 # --- change -------------------------------------------------------------------
 
-PUT {{BASE_URL}}/me/password
+PUT {{USERS_URL}}/me/password
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -91,7 +91,7 @@ HTTP 204
 
 # The old password no longer works.
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "password@example.com",
@@ -105,7 +105,7 @@ jsonpath "$.error.code" == "invalid_credentials"
 
 # The new one does.
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "password@example.com",
@@ -118,7 +118,7 @@ HTTP 200
 # Both refresh tokens are dead: a stolen one must not outlive the password that
 # was changed to stop it.
 
-POST {{BASE_URL}}/auth/refresh
+POST {{USERS_URL}}/auth/refresh
 Content-Type: application/json
 {
   "refresh_token": "{{second_refresh}}"
@@ -134,7 +134,7 @@ jsonpath "$.error.message" == "Сеанс истёк или уже заверш�
 # until its own expiry. This assertion documents that known limitation: it is
 # why a jti claim is on the list of open items.
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 200

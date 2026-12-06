@@ -1,6 +1,6 @@
 # Profile: the /me surface.
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Profile Test",
@@ -14,7 +14,7 @@ HTTP 200
 access_token: jsonpath "$.access_token"
 
 
-POST {{BASE_URL}}/auth/register
+POST {{USERS_URL}}/auth/register
 Content-Type: application/json
 {
   "name": "Other User",
@@ -28,14 +28,14 @@ HTTP 200
 
 # --- authentication -----------------------------------------------------------
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 
 HTTP 401
 [Asserts]
 header "WWW-Authenticate" contains "Bearer"
 
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer not.a.jwt
 
 HTTP 401
@@ -44,7 +44,7 @@ HTTP 401
 # --- read ---------------------------------------------------------------------
 # Was 302 Found, which loses the body in most HTTP clients.
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -64,7 +64,7 @@ body not contains "argon2"
 
 # --- update -------------------------------------------------------------------
 
-PUT {{BASE_URL}}/me
+PUT {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -76,7 +76,7 @@ Content-Type: application/json
 HTTP 204
 
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -88,7 +88,7 @@ jsonpath "$.phone_number" == "9164440099"
 
 # A partial update must leave the other columns alone.
 
-PUT {{BASE_URL}}/me
+PUT {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -98,7 +98,7 @@ Content-Type: application/json
 HTTP 204
 
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 200
@@ -110,7 +110,7 @@ jsonpath "$.phone_number" == "9164440099"
 
 # --- update errors ------------------------------------------------------------
 
-PUT {{BASE_URL}}/me
+PUT {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {}
@@ -120,7 +120,7 @@ HTTP 400
 jsonpath "$.error.fields[0].code" == "empty_update"
 
 
-PUT {{BASE_URL}}/me
+PUT {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -138,7 +138,7 @@ jsonpath "$.error.fields[1].field" == "phone_number"
 jsonpath "$.error.fields[2].field" == "name"
 
 
-PUT {{BASE_URL}}/me
+PUT {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 Content-Type: application/json
 {
@@ -152,7 +152,7 @@ jsonpath "$.error.code" == "email_taken"
 
 # --- soft delete --------------------------------------------------------------
 
-DELETE {{BASE_URL}}/me
+DELETE {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 204
@@ -161,7 +161,7 @@ HTTP 204
 # Deleting twice is a missing account, not a silent success. This endpoint could
 # not succeed at all while the query said "purge_at <> NULL".
 
-DELETE {{BASE_URL}}/me
+DELETE {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 404
@@ -169,7 +169,7 @@ HTTP 404
 jsonpath "$.error.code" == "account_not_found"
 
 
-GET {{BASE_URL}}/me
+GET {{USERS_URL}}/me
 Authorization: Bearer {{access_token}}
 
 HTTP 404
@@ -179,7 +179,7 @@ jsonpath "$.error.code" == "account_not_found"
 
 # A deleted account cannot sign in any more.
 
-POST {{BASE_URL}}/auth/login
+POST {{USERS_URL}}/auth/login
 Content-Type: application/json
 {
   "unq": "petr@example.com",
