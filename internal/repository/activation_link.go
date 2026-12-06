@@ -29,10 +29,11 @@ func (r *ActivationLinkRepository) createActivationLink(
 	ctx context.Context,
 	q rowQuerier,
 	staffID uuid.UUID,
+	secretHash string,
 	ttl time.Duration,
 ) (uuid.UUID, error) {
-	const query = `INSERT INTO activation_links (staff_id, expires_at)
-		SELECT $1, now() + make_interval(secs => $2)
+	const query = `INSERT INTO activation_links (staff_id, secret_hash, expires_at)
+		SELECT $1, $2, now() + make_interval(secs => $3)
 		WHERE NOT EXISTS (
 			SELECT 1 FROM activation_links
 			WHERE staff_id = $1
@@ -43,7 +44,7 @@ func (r *ActivationLinkRepository) createActivationLink(
 
 	var id uuid.UUID
 
-	err := q.QueryRow(ctx, query, staffID, ttl.Seconds()).Scan(&id)
+	err := q.QueryRow(ctx, query, staffID, secretHash, ttl.Seconds()).Scan(&id)
 	if err != nil {
 		return uuid.Nil(), mapErr(err, ErrActivationLinkAlreadyExists)
 	}
@@ -54,52 +55,60 @@ func (r *ActivationLinkRepository) createActivationLink(
 func (r *ActivationLinkRepository) CreateActivationLink(
 	ctx context.Context,
 	staffID uuid.UUID,
+	secretHash string,
 	ttl time.Duration,
 ) (uuid.UUID, error) {
-	return r.createActivationLink(ctx, r.p, staffID, ttl)
+	return r.createActivationLink(ctx, r.p, staffID, secretHash, ttl)
 }
 
 func (r *ActivationLinkRepository) CreateActivationLinkTx(
 	ctx context.Context,
 	tx pgx.Tx,
 	staffID uuid.UUID,
+	secretHash string,
 	ttl time.Duration,
 ) (uuid.UUID, error) {
-	return r.createActivationLink(ctx, tx, staffID, ttl)
+	return r.createActivationLink(ctx, tx, staffID, secretHash, ttl)
 }
 
 func (r *ActivationLinkRepository) ActivateLink(
 	ctx context.Context,
-	login, passwordHash string,
-) error {
+	id uuid.UUID,
+	secretHash, login, passwordHash string,
+) (uuid.UUID, domain.Role, error) {
 	tx, err := r.p.Begin(ctx)
 	if err != nil {
-		return err
+		return uuid.Nil(), "", err
 	}
 	defer tx.Rollback(ctx)
 
-	const selectStaff = `SELECT id FROM staff
+	const selectStaff = `SELECT id, role FROM staff
 		WHERE login = $1 AND status = 'pending'
 		FOR UPDATE`
 
-	var staffID uuid.UUID
-	if err := tx.QueryRow(ctx, selectStaff, login).Scan(&staffID); err != nil {
-		return mapErr(err, ErrStaffNotPendingOrNotFound)
+	var (
+		staffID uuid.UUID
+		role    string
+	)
+	if err := tx.QueryRow(ctx, selectStaff, login).Scan(&staffID, &role); err != nil {
+		return uuid.Nil(), "", mapErr(err, ErrStaffNotPendingOrNotFound)
 	}
 
 	const activateLink = `UPDATE activation_links
 		SET status = 'activated', activated_at = now()
-		WHERE staff_id = $1
+		WHERE id = $1
+			AND staff_id = $2
+			AND secret_hash = $3
 			AND status = 'pending'
 			AND expires_at > now()`
 
-	ct, err := tx.Exec(ctx, activateLink, staffID)
+	ct, err := tx.Exec(ctx, activateLink, id, staffID, secretHash)
 	if err != nil {
-		return err
+		return uuid.Nil(), "", err
 	}
 
 	if ct.RowsAffected() == 0 {
-		return ErrActivationLinkExpiredOrActivated
+		return uuid.Nil(), "", ErrActivationLinkExpiredOrActivated
 	}
 
 	const activateStaff = `UPDATE staff
@@ -108,14 +117,18 @@ func (r *ActivationLinkRepository) ActivateLink(
 
 	ct, err = tx.Exec(ctx, activateStaff, staffID, passwordHash)
 	if err != nil {
-		return err
+		return uuid.Nil(), "", err
 	}
 
 	if ct.RowsAffected() == 0 {
-		return ErrStaffNotPendingOrNotFound
+		return uuid.Nil(), "", ErrStaffNotPendingOrNotFound
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return uuid.Nil(), "", err
+	}
+
+	return staffID, domain.Role(role), nil
 }
 
 func (r *ActivationLinkRepository) GetStaffActivationLinks(
