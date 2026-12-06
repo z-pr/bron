@@ -1,0 +1,31 @@
+package domain
+
+import (
+	"time"
+	"uuid"
+)
+
+type ActivationLinkStatus string
+
+var ActivationLinkAll = []ActivationLinkStatus{
+	ActivationLinkPending,
+	ActivationLinkActivated,
+	ActivationLinkRevoked,
+}
+
+const (
+	ActivationLinkPending   ActivationLinkStatus = "pending"
+	ActivationLinkActivated ActivationLinkStatus = "activated"
+	ActivationLinkRevoked   ActivationLinkStatus = "revoked"
+)
+
+type ActivationLink struct {
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	ActivatedAt *time.Time `json:"activated_at,omitempty"`
+
+	Status ActivationLinkStatus `json:"status"`
+
+	StaffID uuid.UUID `json:"staff_id"`
+	ID      uuid.UUID `json:"id"`
+}

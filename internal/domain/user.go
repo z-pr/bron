@@ -53,11 +53,21 @@ type UserRegisterRequest struct {
 	Password string `json:"password"`
 }
 
+// UserRefreshRequest carries only the refresh token: an expired access token is
+// the normal reason to call this endpoint, so requiring one would be circular.
+type UserRefreshRequest struct {
+	Refresh string `json:"refresh_token"`
+}
+
 type UserCreateDB struct {
 	Email        string
 	Phone        string
 	PasswordHash string
 	Name         string
+}
+
+type UserUpdatePassword struct {
+	NewPassword string `json:"new_password"`
 }
 
 type UserUpdate struct {
