@@ -1,0 +1,156 @@
+package config
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestConfigFileExpandsHome(t *testing.T) {
+	t.Setenv("BRON_CONFIG", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	got := configFile()
+
+	if strings.HasPrefix(got, "~") {
+		t.Fatalf("config path %q still starts with '~'", got)
+	}
+
+	want := filepath.Join(home, ".config", "bron", "bron.toml")
+	if got != want {
+		t.Fatalf("config path = %q, want %q", got, want)
+	}
+}
+
+// The admin account is described by two environment variables named in the
+// config. Neither half alone is a usable account, and "nothing configured" must
+// stay valid so development and the test harness start without seeding staff.
+func TestAdminCredentials(t *testing.T) {
+	const key = "BRON_TEST_ADMIN_LOGIN"
+	const secret = "BRON_TEST_ADMIN_PASSWORD"
+
+	t.Setenv(key, "superadmin")
+	t.Setenv(secret, "longenoughpassword")
+
+	for _, tc := range []struct {
+		name        string
+		loginEnv    string
+		passwordEnv string
+		setLogin    *string
+		setPassword *string
+		wantErr     bool
+		wantLogin   string
+	}{
+		{name: "nothing configured", wantLogin: ""},
+		{
+			name:        "both configured",
+			loginEnv:    key,
+			passwordEnv: secret,
+			wantLogin:   "superadmin",
+		},
+		{
+			name:        "login named, password not",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setPassword: str(""),
+			wantErr:     true,
+		},
+		{
+			name:        "password named, login not",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str(""),
+			wantErr:     true,
+		},
+		{
+			name:        "both named but both empty",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str(""),
+			setPassword: str(""),
+			wantLogin:   "",
+		},
+		{
+			name:        "too short login",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str("ab"),
+			wantErr:     true,
+		},
+		{
+			name:        "uppercase login rejected",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str("SuperAdmin"),
+			wantErr:     true,
+		},
+		{
+			name:        "space in login rejected",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str("super admin"),
+			wantErr:     true,
+		},
+		{
+			name:        "login longer than the column",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str(strings.Repeat("a", adminLoginMax+1)),
+			wantErr:     true,
+		},
+		{
+			name:        "short password rejected",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setPassword: str("tiny"),
+			wantErr:     true,
+		},
+		{
+			name:        "allowed punctuation in login",
+			loginEnv:    key,
+			passwordEnv: secret,
+			setLogin:    str("a.b_c-d9"),
+			wantLogin:   "a.b_c-d9",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.loginEnv != "" {
+				t.Setenv(tc.loginEnv, deref(tc.setLogin, "superadmin"))
+			}
+			if tc.passwordEnv != "" {
+				t.Setenv(tc.passwordEnv, deref(tc.setPassword, "longenoughpassword"))
+			}
+
+			login, password, err := adminCredentials(tomlConfig{
+				AdminEnvLogin:    tc.loginEnv,
+				AdminEnvPassword: tc.passwordEnv,
+			})
+
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("accepted login=%q with password set=%v", login, password != "")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if login != tc.wantLogin {
+				t.Errorf("login = %q, want %q", login, tc.wantLogin)
+			}
+			if login == "" && password != "" {
+				t.Error("password returned without a login")
+			}
+		})
+	}
+}
+
+func str(s string) *string { return &s }
+
+func deref(p *string, fallback string) string {
+	if p == nil {
+		return fallback
+	}
+	return *p
+}
