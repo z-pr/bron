@@ -53,7 +53,7 @@ tools: ## Install golangci-lint and verify hurl/docker are present
 
 build: ## Build the application binary
 	@mkdir -p $(BIN_DIR)
-	$(GO) build -o $(APP_BIN) ./cmd/users
+	$(GO) build -o $(APP_BIN) ./cmd/app
 
 clean: ## Remove build artefacts
 	rm -rf $(BIN_DIR)

@@ -8,6 +8,8 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/z-pr/bron/internal/config"
 	"github.com/z-pr/bron/internal/handler"
 	"github.com/z-pr/bron/internal/logger"
@@ -20,10 +22,14 @@ import (
 
 const staffActivationLinkTTL = 24 * time.Hour
 
-func RunStaff() error {
+func Run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+
+	if cfg.LinkSecret == "" {
+		return fmt.Errorf("link_secret is required")
 	}
 
 	if _, err := logger.Init(cfg.LogLevel, cfg.LogFormat); err != nil {
@@ -64,6 +70,13 @@ func RunStaff() error {
 		slog.Info("admin account synced from the environment")
 	}
 
+	as := service.NewAuthService(
+		&ur,
+		cfg.AccessSecret,
+		cfg.RefreshSecret,
+		cfg.AccessTTL,
+	)
+	us := service.NewUserService(&ur)
 	sas := service.NewStaffAuthService(
 		&sr,
 		&ur,
@@ -71,12 +84,26 @@ func RunStaff() error {
 		cfg.RefreshSecret,
 		cfg.AccessTTL,
 	)
-	ss := service.NewStaffService(&sr, &alr, staffActivationLinkTTL)
-	als := service.NewActivationLinkService(&alr, staffActivationLinkTTL)
-	us := service.NewUserService(&ur)
+	ss := service.NewStaffService(
+		&sr,
+		&alr,
+		staffActivationLinkTTL,
+		cfg.LinkSecret,
+	)
+	als := service.NewActivationLinkService(
+		&alr,
+		&ur,
+		staffActivationLinkTTL,
+		cfg.LinkSecret,
+		cfg.AccessSecret,
+		cfg.RefreshSecret,
+		cfg.AccessTTL,
+	)
 
-	handler.RegisterStaffHandler(&sas, &ss, &us, r, cfg.AccessSecret)
-	handler.RegisterActivationLinkHandler(&als, r, cfg.AccessSecret)
+	r.Route("/api/v1", func(r chi.Router) {
+		handler.MountUsers(r, &as, &us, cfg.AccessSecret)
+		handler.MountStaff(r, &sas, &ss, &us, &als, cfg.AccessSecret)
+	})
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -99,4 +126,15 @@ func RunStaff() error {
 	case err := <-errCh:
 		return fmt.Errorf("serve: %w", err)
 	}
+}
+
+func dsn(cfg config.Config) string {
+	return fmt.Sprintf(
+		"postgres://%s:%s@%s:%s/%s?sslmode=disable",
+		cfg.DBUser,
+		cfg.DBPassword,
+		cfg.DBHost,
+		cfg.DBPort,
+		cfg.DBName,
+	)
 }

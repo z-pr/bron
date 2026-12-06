@@ -17,12 +17,10 @@ cd "$REPO_ROOT"
 
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18-alpine}"
 APP_BIN="${APP_BIN:-build/bron-apitest}"
-STAFF_BIN="${STAFF_BIN:-build/bron-staff-apitest}"
 HERE="test/api"
 
 CONTAINER_ID=""
 APP_PID=""
-STAFF_PID=""
 TMP_DIR=""
 
 log() { printf '%s\n' "$*" >&2; }
@@ -32,10 +30,6 @@ cleanup() {
 	if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
 		kill "$APP_PID" 2>/dev/null || true
 		wait "$APP_PID" 2>/dev/null || true
-	fi
-	if [[ -n "$STAFF_PID" ]] && kill -0 "$STAFF_PID" 2>/dev/null; then
-		kill "$STAFF_PID" 2>/dev/null || true
-		wait "$STAFF_PID" 2>/dev/null || true
 	fi
 	if [[ -n "$CONTAINER_ID" ]]; then
 		docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
@@ -127,18 +121,21 @@ export ACCESS_SECRET="test-access-secret-0123456789abcdef"
 export REFRESH_SECRET="test-refresh-secret-0123456789abcdef"
 export ADMIN_LOGIN="superadmin"
 export ADMIN_PASSWORD="superadminpassword"
+export LINK_SECRET="test-link-secret-0123456789abcdef"
 
 TMP_DIR=$(mktemp -d)
 APP_PORT=$(pick_port)
-STAFF_PORT=$(pick_port)
 APP_CONFIG="${TMP_DIR}/config.toml"
-STAFF_CONFIG="${TMP_DIR}/staff_config.toml"
 
 cat >"$APP_CONFIG" <<EOF
 addr = "127.0.0.1:${APP_PORT}"
 
 access_env_key = "ACCESS_SECRET"
 refresh_env_key = "REFRESH_SECRET"
+
+admin_env_login = "ADMIN_LOGIN"
+admin_env_password = "ADMIN_PASSWORD"
+link_secret_env = "LINK_SECRET"
 
 log_level = "error"
 log_format = "text"
@@ -150,27 +147,8 @@ access_ttl = "15m"
 refresh_ttl = "360h"
 EOF
 
-cat >"$STAFF_CONFIG" <<EOF
-addr = "127.0.0.1:${STAFF_PORT}"
-
-access_env_key = "ACCESS_SECRET"
-refresh_env_key = "REFRESH_SECRET"
-
-admin_env_login = "ADMIN_LOGIN"
-admin_env_password = "ADMIN_PASSWORD"
-
-log_level = "error"
-log_format = "text"
-
-rate_limit = 1000000
-
-access_ttl = "15m"
-refresh_ttl = "360h"
-EOF
-
 mkdir -p "$(dirname "$APP_BIN")"
-go build -o "$APP_BIN" ./cmd/users
-go build -o "$STAFF_BIN" ./cmd/staff
+go build -o "$APP_BIN" ./cmd/app
 
 export BRON_CONFIG="$APP_CONFIG"
 
@@ -178,19 +156,11 @@ export BRON_CONFIG="$APP_CONFIG"
 APP_PID=$!
 
 BASE_URL="http://127.0.0.1:${APP_PORT}"
+USERS_URL="${BASE_URL}/api/v1/users"
+STAFF_URL="${BASE_URL}/api/v1/staff"
 if ! wait_for_http "${BASE_URL}/healthz"; then
 	log "--- application log ---"
 	cat "${TMP_DIR}/app.log" >&2 || true
-	exit 1
-fi
-
-BRON_CONFIG="$STAFF_CONFIG" "$STAFF_BIN" >"${TMP_DIR}/staff.log" 2>&1 &
-STAFF_PID=$!
-
-STAFF_URL="http://127.0.0.1:${STAFF_PORT}"
-if ! wait_for_http "${STAFF_URL}/healthz"; then
-	log "--- staff application log ---"
-	cat "${TMP_DIR}/staff.log" >&2 || true
 	exit 1
 fi
 
@@ -203,11 +173,12 @@ fi
 set +e
 hurl --test --jobs 1 --continue-on-error --fail-with-body \
 	--variable "BASE_URL=${BASE_URL}" \
+	--variable "USERS_URL=${USERS_URL}" \
 	"$HERE"/*.hurl
 status=$?
 if ((status == 0)); then
 	hurl --test --jobs 1 --continue-on-error --fail-with-body \
-		--variable "BASE_URL=${BASE_URL}" \
+		--variable "USERS_URL=${USERS_URL}" \
 		--variable "STAFF_URL=${STAFF_URL}" \
 		--variable "ADMIN_LOGIN=${ADMIN_LOGIN}" \
 		--variable "ADMIN_PASSWORD=${ADMIN_PASSWORD}" \
@@ -219,8 +190,6 @@ set -e
 if ((status != 0)); then
 	log "--- application log (errors only) ---"
 	grep -iE 'level=(error|warn)' "${TMP_DIR}/app.log" >&2 || log "(no error lines)"
-	log "--- staff log (errors only) ---"
-	grep -iE 'level=(error|warn)' "${TMP_DIR}/staff.log" >&2 || log "(no error lines)"
 fi
 
 exit $status
