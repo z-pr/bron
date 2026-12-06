@@ -2,24 +2,21 @@ package repository
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"uuid"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/z-pr/bron/internal/domain"
 )
+
+const topUpColumns = "id, account_id, amount, created_at"
 
 func (r *UserRepository) TopUpAccountBalanceByUserID(
 	ctx context.Context,
 	userID uuid.UUID,
 	amount float64,
 ) error {
-	query := `UPDATE accounts AS a SET balance = a.balance + $2
+	const updateBalance = `UPDATE accounts AS a SET balance = a.balance + $2
 		FROM users AS u
-		WHERE a.user_id = $1
-		AND u.id = a.user_id AND u.purge_at IS NULL
+		WHERE a.user_id = $1 AND u.id = a.user_id AND u.purge_at IS NULL
 		RETURNING a.id`
 
 	tx, err := r.p.Begin(ctx)
@@ -29,16 +26,14 @@ func (r *UserRepository) TopUpAccountBalanceByUserID(
 	defer tx.Rollback(ctx)
 
 	var accID uuid.UUID
-	if err := tx.QueryRow(ctx, query, userID, amount).Scan(&accID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("%w: %v", ErrUserNotFound, err)
-		}
-		return err
+	if err = tx.QueryRow(ctx, updateBalance, userID, amount).
+		Scan(&accID); err != nil {
+		return mapErr(err, ErrUserNotFound)
 	}
 
-	query = "INSERT INTO top_ups (account_id, amount) VALUES ($1, $2)"
+	const insertTopUp = "INSERT INTO top_ups (account_id, amount) VALUES ($1, $2)"
 
-	if _, err := tx.Exec(ctx, query, accID, amount); err != nil {
+	if _, err := tx.Exec(ctx, insertTopUp, accID, amount); err != nil {
 		return err
 	}
 
@@ -52,11 +47,10 @@ func (r *UserRepository) GetAccountBalanceByUserID(
 	const query = "SELECT balance FROM accounts WHERE user_id = $1"
 
 	var balance float64
-	if err := r.p.QueryRow(ctx, query, id).Scan(&balance); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, fmt.Errorf("%w: %v", ErrUserNotFound, err)
-		}
-		return 0, err
+
+	err := r.p.QueryRow(ctx, query, id).Scan(&balance)
+	if err != nil {
+		return 0, mapErr(err, ErrAccountNotFound)
 	}
 
 	return balance, nil
@@ -64,11 +58,20 @@ func (r *UserRepository) GetAccountBalanceByUserID(
 
 func (r *UserRepository) GetAccounts(
 	ctx context.Context,
-	offset, limit uint,
+	offset, limit uint64,
 ) ([]domain.Account, error) {
+	if limit > maxPageCap {
+		limit = maxPageCap
+	}
+
+	if offset > maxPageOffset {
+		offset = maxPageOffset
+	}
+
 	accs := make([]domain.Account, 0, limit)
 
-	const query = "SELECT * FROM accounts ORDER BY id OFFSET $1 LIMIT $2"
+	const query = `SELECT id, user_id, balance
+		FROM accounts ORDER BY id OFFSET $1 LIMIT $2`
 
 	rows, err := r.p.Query(ctx, query, offset, limit)
 	if err != nil {
@@ -97,14 +100,18 @@ func (r *UserRepository) GetTopUp(
 	ctx context.Context,
 	id uuid.UUID,
 ) (domain.TopUp, error) {
-	const query = "SELECT * FROM top_ups WHERE id = $1"
+	query := "SELECT " + topUpColumns + " FROM top_ups WHERE id = $1"
 
 	var tp domain.TopUp
-	if err := r.p.QueryRow(ctx, query, id).Scan(&tp); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.TopUp{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
-		}
-		return domain.TopUp{}, err
+
+	err := r.p.QueryRow(ctx, query, id).Scan(
+		&tp.ID,
+		&tp.AccountID,
+		&tp.Amount,
+		&tp.CreatedAt,
+	)
+	if err != nil {
+		return domain.TopUp{}, mapErr(err, ErrTopUpNotFound)
 	}
 
 	return tp, nil
@@ -113,44 +120,49 @@ func (r *UserRepository) GetTopUp(
 func (r *UserRepository) GetTopUpsByUserID(
 	ctx context.Context,
 	userID uuid.UUID,
-	offset, limit uint,
+	offset, limit uint64,
 ) ([]domain.TopUp, error) {
-	tps := make([]domain.TopUp, 0, limit)
+	const query = `SELECT t.id, t.account_id, t.amount, t.created_at
+		FROM top_ups AS t
+		JOIN accounts AS a ON t.account_id = a.id
+		WHERE a.user_id = $1
+		ORDER BY t.created_at DESC
+		OFFSET $2 LIMIT $3`
 
-	const query = "SELECT * FROM top_ups as t JOIN accounts as a ON t.account_id = a.id WHERE a.user_id = $1 OFFSET $2 LIMIT $3"
-
-	tps, err := r.getTopUps(ctx, query, tps, userID, offset, limit)
-	if err != nil {
-		return nil, err
-	}
-
-	return tps, nil
+	return r.getTopUps(ctx, query, userID, offset, limit)
 }
 
 func (r *UserRepository) GetTopUpsByAccountID(
 	ctx context.Context,
 	accountID uuid.UUID,
-	offset, limit uint,
+	offset, limit uint64,
 ) ([]domain.TopUp, error) {
-	tps := make([]domain.TopUp, 0, limit)
+	const query = `SELECT ` + topUpColumns + `
+		FROM top_ups
+		WHERE account_id = $1
+		ORDER BY created_at DESC
+		OFFSET $2 LIMIT $3`
 
-	const query = "SELECT * FROM top_ups WHERE account_id = $1 OFFSET $2 LIMIT $3"
-
-	tps, err := r.getTopUps(ctx, query, tps, accountID, offset, limit)
-	if err != nil {
-		return nil, err
-	}
-
-	return tps, nil
+	return r.getTopUps(ctx, query, accountID, offset, limit)
 }
 
 func (r *UserRepository) getTopUps(
 	ctx context.Context,
 	query string,
-	tps []domain.TopUp,
-	args ...any,
+	id uuid.UUID,
+	offset, limit uint64,
 ) ([]domain.TopUp, error) {
-	rows, err := r.p.Query(ctx, query, args...)
+	if limit > maxPageCap {
+		limit = maxPageCap
+	}
+
+	if offset > maxPageOffset {
+		offset = maxPageOffset
+	}
+
+	tps := make([]domain.TopUp, 0, limit)
+
+	rows, err := r.p.Query(ctx, query, id, offset, limit)
 	if err != nil {
 		return nil, err
 	}

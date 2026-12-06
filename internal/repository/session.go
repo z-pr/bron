@@ -2,155 +2,173 @@ package repository
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"net/netip"
 	"time"
 	"uuid"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/z-pr/bron/internal/domain"
 )
 
+// sessionColumns is shared by every session read so the list cannot drift from
+// the Scan targets. token_hash is deliberately absent: no caller needs the hash
+// back, and selecting it invites it into a response struct.
+//
+// principal_id names the owner, a row in either users or staff; since 00002 that
+// is what a session belongs to.
+const sessionColumns = "id, principal_id, ip, created_at, expires_at"
+
+// revokedExpiry expires a session without breaking CHECK (expires_at >
+// created_at). Using the application clock here is unsafe: when the API host
+// trails the database clock, now() can be earlier than created_at and the
+// update fails outright.
+const revokedExpiry = "created_at + interval '1 microsecond'"
+
 func (r *UserRepository) CreateSession(
 	ctx context.Context,
-	userID uuid.UUID,
+	principalID uuid.UUID,
 	tokenHash string,
+	ip netip.Addr,
 ) error {
-	const query = "INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)"
+	const query = `INSERT INTO sessions (principal_id, token_hash, ip, expires_at)
+		VALUES ($1, $2, $3, now() + make_interval(secs => $4))`
 
-	ct, err := r.p.Exec(ctx, query, userID, tokenHash, time.Now().Add(r.ttl))
-	if err != nil {
+	if _, err := r.p.Exec(
+		ctx,
+		query,
+		principalID,
+		tokenHash,
+		ip,
+		r.ttl.Seconds(),
+	); err != nil {
 		return err
 	}
 
-	if ct.RowsAffected() == 0 {
-		return ErrUserNotFound
-	}
-
 	return nil
-}
-
-func (r *UserRepository) GetSessionByTokenHash(
-	ctx context.Context,
-	tokenHash string,
-) (domain.Session, error) {
-	const query = "SELECT * FROM sessions WHERE token_hash = $1"
-
-	var session domain.Session
-	if err := r.p.QueryRow(ctx, query, tokenHash).Scan(
-		&session.ID, &session.UserID, &session.TokenHash, &session.CreatedAt, &session.ExpiresAt,
-	); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.Session{}, fmt.Errorf("%w: %v", ErrUserNotFound, err)
-		}
-		return domain.Session{}, err
-	}
-
-	return session, nil
 }
 
 func (r *UserRepository) RevokeSessionByTokenHash(
 	ctx context.Context,
-	userID uuid.UUID,
+	principalID uuid.UUID,
 	tokenHash string,
 ) error {
-	const query = "UPDATE sessions SET expires_at = NULL WHERE user_id = $1 AND token_hash = $2"
+	query := "UPDATE sessions SET expires_at = " + revokedExpiry +
+		" WHERE principal_id = $1 AND token_hash = $2 AND expires_at > now()"
 
-	ct, err := r.p.Exec(ctx, query, userID, tokenHash)
-	if err != nil {
-		return err
-	}
-
-	if ct.RowsAffected() == 0 {
-		return ErrUserNotFound
-	}
-
-	return nil
+	return r.revoke(ctx, query, principalID, tokenHash)
 }
 
 func (r *UserRepository) RevokeSession(
 	ctx context.Context,
-	sessID, userID uuid.UUID,
+	sessID, principalID uuid.UUID,
 ) error {
-	const query = "UPDATE sessions SET expires_at = NULL WHERE id = $1 AND user_id = $2"
+	query := "UPDATE sessions SET expires_at = " + revokedExpiry +
+		" WHERE id = $1 AND principal_id = $2 AND expires_at > now()"
 
-	ct, err := r.p.Exec(ctx, query, sessID, userID)
+	return r.revoke(ctx, query, sessID, principalID)
+}
+
+func (r *UserRepository) revoke(
+	ctx context.Context,
+	query string,
+	args ...any,
+) error {
+	ct, err := r.p.Exec(ctx, query, args...)
 	if err != nil {
 		return err
 	}
 
 	if ct.RowsAffected() == 0 {
-		return ErrUserNotFound
+		// Not a missing owner: these statements are keyed on the session, so a
+		// zero count means it was already gone or already expired.
+		return ErrSessionNotFound
 	}
 
 	return nil
 }
 
+// RefreshSession rotates the token hash and returns the owner together with its
+// role, because the caller has to mint a new access token and a staff session
+// must not come back as a client token.
+//
+// The role is not stored on principals: it is 'user' for a row in users and
+// staff.role otherwise, so there is one place to change an employee's role.
 func (r *UserRepository) RefreshSession(
 	ctx context.Context,
 	oldTokenHash, newTokenHash string,
-) (uuid.UUID, error) {
-	const query = `UPDATE sessions SET token_hash = $1, expires_at = $2
-		WHERE token_hash = $3 AND expires_at > now() AND expires_at <> NULL
-		RETURNING user_id`
+) (uuid.UUID, domain.Role, error) {
+	const query = `WITH rotated AS (
+			UPDATE sessions SET token_hash = $1, expires_at = $2
+			WHERE token_hash = $3 AND expires_at > now()
+			RETURNING principal_id
+		)
+		SELECT r.principal_id,
+			CASE WHEN p.kind = 'user' THEN 'user' ELSE s.role END
+		FROM rotated r
+		JOIN principals p ON p.id = r.principal_id
+		LEFT JOIN staff s ON s.id = r.principal_id`
 
-	var id uuid.UUID
-	if err := r.p.QueryRow(ctx, query, newTokenHash, time.Now().Add(r.ttl), oldTokenHash).
-		Scan(&id); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil(), fmt.Errorf(
-				"%w: %v",
-				ErrSessionNotFound,
-				err,
-			)
-		}
-		return uuid.Nil(), err
+	var (
+		id   uuid.UUID
+		role string
+	)
+
+	err := r.p.QueryRow(ctx, query, newTokenHash, time.Now().Add(r.ttl), oldTokenHash).
+		Scan(&id, &role)
+	if err != nil {
+		return uuid.Nil(), "", mapErr(err, ErrSessionNotFound)
 	}
 
-	return id, nil
-}
-
-func (r *UserRepository) GetSession(
-	ctx context.Context,
-	id uuid.UUID,
-) (domain.Session, error) {
-	const query = "SELECT * FROM sessions WHERE id = $1"
-
-	var session domain.Session
-	if err := r.p.QueryRow(ctx, query, id).
-		Scan(&session.ID, &session.UserID, &session.TokenHash, &session.CreatedAt, &session.ExpiresAt); err != nil {
-		return domain.Session{}, err
-	}
-
-	return session, nil
+	return id, domain.Role(role), nil
 }
 
 func (r *UserRepository) GetSessionSafe(
 	ctx context.Context,
 	id uuid.UUID,
+	principalID uuid.UUID,
 ) (domain.SessionSafe, error) {
-	const query = "SELECT id, user_id, created_at, expires_at FROM sessions WHERE id = $1"
+	query := "SELECT " + sessionColumns + " FROM sessions WHERE id = $1 AND principal_id = $2"
 
 	var session domain.SessionSafe
-	if err := r.p.QueryRow(ctx, query, id).
-		Scan(&session.ID, &session.UserID, &session.CreatedAt, &session.ExpiresAt); err != nil {
-		return domain.SessionSafe{}, err
+
+	if err := r.p.QueryRow(ctx, query, id, principalID).Scan(
+		&session.ID,
+		&session.PrincipalID,
+		&session.IP,
+		&session.CreatedAt,
+		&session.ExpiresAt,
+	); err != nil {
+		return domain.SessionSafe{}, mapErr(err, ErrSessionNotFound)
 	}
 
 	return session, nil
 }
 
-func (r *UserRepository) GetUserSessions(
+func (r *UserRepository) GetUserSessionsPurge(
 	ctx context.Context,
-	userID uuid.UUID,
-	offset, limit uint,
+	principalID uuid.UUID,
+	offset, limit uint64,
 ) ([]domain.SessionList, error) {
+	const query = `SELECT s.id, s.created_at, s.expires_at, s.ip
+		FROM sessions AS s
+		JOIN users AS u ON s.principal_id = u.id
+		WHERE s.principal_id = $1 AND u.purge_at IS NULL
+		ORDER BY s.created_at DESC
+		OFFSET $2 LIMIT $3`
+
+	// Both bounds reach SQL as bigint and one of them sizes a make(), so they
+	// are clamped here rather than trusted from the caller. A uint64 above
+	// MaxInt64 cannot even be encoded into int8, and an unclamped capacity
+	// panics with "makeslice: cap out of range".
+	if limit > maxPageCap {
+		limit = maxPageCap
+	}
+	if offset > maxPageOffset {
+		offset = maxPageOffset
+	}
+
 	sess := make([]domain.SessionList, 0, limit)
 
-	const query = "SELECT id, user_id, created_at, expires_at FROM sessions WHERE user_id = $1 OFFSET $2 LIMIT $3"
-
-	rows, err := r.p.Query(ctx, query, userID, offset, limit)
+	rows, err := r.p.Query(ctx, query, principalID, offset, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +181,7 @@ func (r *UserRepository) GetUserSessions(
 			&session.ID,
 			&session.CreatedAt,
 			&session.ExpiresAt,
+			&session.IP,
 		); err != nil {
 			return nil, err
 		}
