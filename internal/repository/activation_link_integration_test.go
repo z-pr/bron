@@ -1,0 +1,164 @@
+//go:build integration
+
+package repository
+
+import (
+	"errors"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/internal/testutil"
+)
+
+func TestActivationLinkCreateDuplicateAndRevoke(t *testing.T) {
+	h := newHarness(t, liveTTL)
+	alr := NewActivationLinkRepository(h.p)
+
+	staffID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
+		Login:     testutil.UniqueLogin("lnk"),
+		FirstName: "Link",
+	})
+
+	tx, err := h.sr.Begin(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(h.ctx)
+
+	link1, err := alr.CreateActivationLinkTx(h.ctx, tx, staffID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateActivationLinkTx: %v", err)
+	}
+	if err := tx.Commit(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := alr.CreateActivationLink(h.ctx, staffID, time.Hour); !errors.Is(err, ErrActivationLinkAlreadyExists) {
+		t.Errorf("duplicate link err = %v, want ErrActivationLinkAlreadyExists", err)
+	}
+
+	got, err := alr.GetStaffActivationLink(h.ctx, link1, staffID)
+	if err != nil {
+		t.Fatalf("GetStaffActivationLink: %v", err)
+	}
+	if got.ID != link1 || got.StaffID != staffID || got.Status != domain.ActivationLinkPending {
+		t.Fatalf("unexpected link: %+v", got)
+	}
+
+	if _, err := alr.GetStaffActivationLink(h.ctx, link1, uuid.New()); !errors.Is(err, ErrActivationLinkNotFound) {
+		t.Errorf("wrong staff err = %v, want ErrActivationLinkNotFound", err)
+	}
+
+	if err := alr.RevokeActivationLink(h.ctx, link1, staffID); err != nil {
+		t.Fatalf("RevokeActivationLink: %v", err)
+	}
+	if err := alr.RevokeActivationLink(h.ctx, link1, staffID); !errors.Is(err, ErrActivationLinkNotFound) {
+		t.Errorf("double revoke err = %v, want ErrActivationLinkNotFound", err)
+	}
+
+	link2, err := alr.CreateActivationLink(h.ctx, staffID, time.Hour)
+	if err != nil {
+		t.Fatalf("recreate after revoke: %v", err)
+	}
+
+	links, err := alr.GetStaffActivationLinks(h.ctx, staffID, 0, ^uint64(0), domain.ActivationLinkAll)
+	if err != nil {
+		t.Fatalf("GetStaffActivationLinks: %v", err)
+	}
+	if len(links) != 2 || links[0].ID != link2 || links[1].ID != link1 {
+		t.Fatalf("unexpected links list: %+v", links)
+	}
+
+	revokedOnly, err := alr.GetStaffActivationLinks(h.ctx, staffID, 0, 10, []domain.ActivationLinkStatus{domain.ActivationLinkRevoked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revokedOnly) != 1 || revokedOnly[0].ID != link1 {
+		t.Fatalf("unexpected revoked filter: %+v", revokedOnly)
+	}
+
+	if err := alr.RevokeActivationLinks(h.ctx, staffID); err != nil {
+		t.Fatalf("RevokeActivationLinks: %v", err)
+	}
+	got2, err := alr.GetStaffActivationLink(h.ctx, link2, staffID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2.Status != domain.ActivationLinkRevoked {
+		t.Errorf("status = %q, want revoked", got2.Status)
+	}
+}
+
+func TestActivateLinkFlowAndErrors(t *testing.T) {
+	h := newHarness(t, liveTTL)
+	alr := NewActivationLinkRepository(h.p)
+
+	if err := alr.ActivateLink(h.ctx, "nobody", "$argon2id$x"); !errors.Is(err, ErrStaffNotPendingOrNotFound) {
+		t.Errorf("missing staff err = %v, want ErrStaffNotPendingOrNotFound", err)
+	}
+
+	login := testutil.UniqueLogin("act")
+	staffID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
+		Login:     login,
+		FirstName: "Activate",
+	})
+
+	if err := alr.ActivateLink(h.ctx, login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+		t.Errorf("no link err = %v, want ErrActivationLinkExpiredOrActivated", err)
+	}
+
+	expiredID, err := alr.CreateActivationLink(h.ctx, staffID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE activation_links SET expires_at = created_at + interval '1 microsecond' WHERE id = $1",
+		expiredID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := alr.ActivateLink(h.ctx, login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+		t.Errorf("expired link err = %v, want ErrActivationLinkExpiredOrActivated", err)
+	}
+
+	st, err := h.sr.GetStaffByID(h.ctx, staffID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Status != domain.StaffPending {
+		t.Errorf("staff status = %q, want pending after failed activation", st.Status)
+	}
+
+	activeID, err := alr.CreateActivationLink(h.ctx, staffID, time.Hour)
+	if err != nil {
+		t.Fatalf("create after expiry: %v", err)
+	}
+
+	if err := alr.ActivateLink(h.ctx, login, "$argon2id$final"); err != nil {
+		t.Fatalf("ActivateLink: %v", err)
+	}
+
+	creds, err := h.sr.GetStaffCredentials(h.ctx, login)
+	if err != nil {
+		t.Fatalf("GetStaffCredentials: %v", err)
+	}
+	if creds.ID != staffID || creds.PasswordHash != "$argon2id$final" || creds.Role != domain.RoleManager {
+		t.Fatalf("unexpected creds after activation: %+v", creds)
+	}
+
+	link, err := alr.GetStaffActivationLink(h.ctx, activeID, staffID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link.Status != domain.ActivationLinkActivated || link.ActivatedAt == nil {
+		t.Fatalf("unexpected activated link: %+v", link)
+	}
+
+	if err := alr.ActivateLink(h.ctx, login, "$argon2id$again"); !errors.Is(err, ErrStaffNotPendingOrNotFound) {
+		t.Errorf("reactivate err = %v, want ErrStaffNotPendingOrNotFound", err)
+	}
+}
