@@ -1,0 +1,81 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+  # The integration suites live behind a build tag; without this the linter
+  # never sees them and they rot silently.
+  build-tags:
+    - integration
+
+linters:
+  # The default set: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - bodyclose      # every http.Response body must be closed
+    - errorlint      # %w and errors.Is/As instead of == and %v
+    - gocritic       # opinionated but catches real mistakes
+    - gosec          # security-oriented checks
+    - misspell       # comments and strings
+    - nakedret       # no naked returns in long functions
+    - noctx          # no http requests without a context
+    - prealloc       # slice capacity where the length is known
+    - revive         # replacement for golint
+    - sqlclosecheck  # rows and queries must be closed
+    - unparam        # parameters that never vary
+  settings:
+    revive:
+      rules:
+        # This codebase documents intent, not every exported symbol; forcing a
+        # comment on each one produces noise instead of information.
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+    gocritic:
+      disabled-checks:
+        # Long if-else chains over error kinds read better here than a switch
+        # on a type that has no stable tag.
+        - ifElseChain
+    gosec:
+      excludes:
+        - G101 # "hardcoded credentials": test secrets and DSN templates
+        - G115 # integer overflow: bounds are clamped explicitly in code
+    errcheck:
+      exclude-functions:
+        # Failing to write a response after the status line is on the wire
+        # cannot be recovered from; those calls are deliberately ignored.
+        - (net/http.ResponseWriter).Write
+        # The deferred rollback of an already-committed transaction returns
+        # ErrTxDone by design, and there is nothing to do about either outcome.
+        - (github.com/jackc/pgx/v5.Tx).Rollback
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      # Tests use fixed literals, bare contexts and helpers with unused params
+      # by design; the security and style checks add nothing there.
+      - path: _test\.go
+        linters:
+          - gosec
+          - unparam
+          - noctx
+      - path: internal/testutil/
+        linters:
+          - gosec
+          - noctx
+      # The test harness reads its config path from the environment, which is
+      # exactly what G304 warns about.
+      - path: internal/config/config\.go
+        linters:
+          - gosec
+        text: "G304"
+
+# No formatters section on purpose: formatting is owned by `make fmt-check`
+# (plain gofmt), and `golangci-lint run` does not run formatters anyway — only
+# the separate `golangci-lint fmt` does. Keeping them apart means one opinion
+# about layout instead of two.

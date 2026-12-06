@@ -3,12 +3,10 @@ package router
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strings"
 
-	"github.com/golang-jwt/jwt/v5"
-
 	"github.com/z-pr/bron/internal/cred"
+	"github.com/z-pr/bron/internal/domain"
 )
 
 type ctxKey string
@@ -47,12 +45,32 @@ func Auth(secret string) func(http.Handler) http.Handler {
 	}
 }
 
-func contains(set []string, v string) bool {
-	return slices.Contains(set, v)
+func RequireRole(roles ...domain.Role) func(http.Handler) http.Handler {
+	allowed := make(map[domain.Role]struct{}, len(roles))
+	for _, role := range roles {
+		allowed[role] = struct{}{}
+	}
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims, ok := ClaimsFromContext(r.Context())
+			if !ok {
+				writeErr(w, http.StatusUnauthorized)
+				return
+			}
+
+			if _, ok := allowed[claims.Role]; !ok {
+				writeErr(w, http.StatusForbidden)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
-func ClaimsFromContext(ctx context.Context) (*jwt.RegisteredClaims, bool) {
-	claims, ok := ctx.Value(claimsKey).(*jwt.RegisteredClaims)
+func ClaimsFromContext(ctx context.Context) (*cred.Claims, bool) {
+	claims, ok := ctx.Value(claimsKey).(*cred.Claims)
 	return claims, ok
 }
 

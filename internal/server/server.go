@@ -9,11 +9,10 @@ import (
 )
 
 type Server struct {
-	s   *http.Server
-	log *slog.Logger
+	s *http.Server
 }
 
-func New(addr string, h http.Handler, lg *slog.Logger) Server {
+func New(addr string, h http.Handler) Server {
 	return Server{
 		s: &http.Server{
 			Addr:           addr,
@@ -22,9 +21,11 @@ func New(addr string, h http.Handler, lg *slog.Logger) Server {
 			WriteTimeout:   time.Second * 5,
 			IdleTimeout:    time.Minute,
 			MaxHeaderBytes: 1 << 10,
-			ErrorLog:       slog.NewLogLogger(lg.Handler(), slog.LevelError),
+			ErrorLog: slog.NewLogLogger(
+				slog.Default().Handler(),
+				slog.LevelError,
+			),
 		},
-		log: lg,
 	}
 }
 

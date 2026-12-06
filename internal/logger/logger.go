@@ -1,9 +1,11 @@
+// Package logger
 package logger
 
 import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -32,19 +34,40 @@ func parseLevel(v string) (slog.Level, error) {
 	return slog.Level(n), nil
 }
 
-func New(level string, format string) (*slog.Logger, error) {
+func Init(level, format string) (*slog.Logger, error) {
 	lvl, err := parseLevel(level)
 	if err != nil {
 		return nil, err
 	}
 
+	opts := &slog.HandlerOptions{
+		Level:     lvl,
+		AddSource: true,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Value.Kind() != slog.KindAny {
+				return a
+			}
+			src, ok := a.Value.Any().(*slog.Source)
+			if !ok {
+				return a
+			}
+			a.Value = slog.StringValue(shortSource(src))
+			return a
+		},
+	}
+
 	var h slog.Handler
 
 	switch strings.ToLower(format) {
+	case "json":
+		h = slog.NewJSONHandler(os.Stderr, opts)
 	case "text", "console":
-		h = slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
+		h = slog.NewTextHandler(os.Stderr, opts)
 	default:
-		h = slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: lvl})
+		return nil, fmt.Errorf(
+			"unknown log format: %q (want json, text or console)",
+			format,
+		)
 	}
 
 	logger := slog.New(h)
@@ -52,4 +75,17 @@ func New(level string, format string) (*slog.Logger, error) {
 	slog.SetDefault(logger)
 
 	return logger, nil
+}
+
+func shortSource(src *slog.Source) string {
+	dir := filepath.Dir(src.File)
+	parent := filepath.Base(filepath.Dir(dir))
+
+	if parent == "." || parent == string(filepath.Separator) {
+		parent = ""
+	}
+
+	kept := filepath.Join(parent, filepath.Base(dir), filepath.Base(src.File))
+
+	return kept + ":" + strconv.Itoa(src.Line)
 }

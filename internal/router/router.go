@@ -11,6 +11,14 @@ import (
 	"github.com/go-chi/httprate"
 )
 
+// HealthPath is the liveness probe. It answers without touching the database,
+// so it stays useful while the pool is degraded.
+const HealthPath = "/healthz"
+
+// DefaultRateLimit is the per-IP request budget applied when the config does
+// not set one.
+const DefaultRateLimit = 60
+
 var trustedProxyCIDRs = []string{
 	"127.0.0.1/32",
 	"::1/128",
@@ -20,7 +28,11 @@ var trustedProxyCIDRs = []string{
 	"100.64.0.0/10",
 }
 
-func New() *chi.Mux {
+func New(rateLimitPerMinute int) *chi.Mux {
+	if rateLimitPerMinute <= 0 {
+		rateLimitPerMinute = DefaultRateLimit
+	}
+
 	r := chi.NewRouter()
 
 	r.Use(middleware.CleanPath)
@@ -58,17 +70,35 @@ func New() *chi.Mux {
 		MaxAge:           300,
 	}))
 
-	r.Use(
-		httprate.LimitBy(
-			60,
-			time.Minute,
-			func(r *http.Request) (string, error) {
-				return httprate.CanonicalizeIP(
-					middleware.GetClientIP(r.Context()),
-				), nil
-			},
-		),
+	// chi requires every middleware to be registered before any route, so the
+	// probe cannot simply be mounted ahead of the limiter. It is exempted here
+	// instead: an orchestrator may poll it far more often than the API budget
+	// allows, and a health check that can answer 429 is worse than none.
+	limited := httprate.LimitBy(
+		rateLimitPerMinute,
+		time.Minute,
+		func(r *http.Request) (string, error) {
+			return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
+		},
 	)
 
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == HealthPath {
+				next.ServeHTTP(w, req)
+				return
+			}
+			limited(next).ServeHTTP(w, req)
+		})
+	})
+
+	r.Get(HealthPath, healthz)
+
 	return r
+}
+
+func healthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
