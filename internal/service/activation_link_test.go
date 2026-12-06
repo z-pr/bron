@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 	"time"
 	"uuid"
@@ -15,9 +16,15 @@ type fakeActivationLinkRepo struct {
 	createID      uuid.UUID
 	createErr     error
 	gotStaffID    uuid.UUID
+	gotSecretHash string
 	gotTTL        time.Duration
+
+	gotLinkID     uuid.UUID
+	gotActSecHash string
 	gotLogin      string
 	gotPassHash   string
+	activateStaff uuid.UUID
+	activateRole  domain.Role
 	activateErr   error
 	links         []domain.ActivationLink
 	linksErr      error
@@ -30,20 +37,25 @@ type fakeActivationLinkRepo struct {
 func (f *fakeActivationLinkRepo) CreateActivationLink(
 	_ context.Context,
 	staffID uuid.UUID,
+	secretHash string,
 	ttl time.Duration,
 ) (uuid.UUID, error) {
 	f.gotStaffID = staffID
+	f.gotSecretHash = secretHash
 	f.gotTTL = ttl
 	return f.createID, f.createErr
 }
 
 func (f *fakeActivationLinkRepo) ActivateLink(
 	_ context.Context,
-	login, passwordHash string,
-) error {
+	id uuid.UUID,
+	secretHash, login, passwordHash string,
+) (uuid.UUID, domain.Role, error) {
+	f.gotLinkID = id
+	f.gotActSecHash = secretHash
 	f.gotLogin = login
 	f.gotPassHash = passwordHash
-	return f.activateErr
+	return f.activateStaff, f.activateRole, f.activateErr
 }
 
 func (f *fakeActivationLinkRepo) GetStaffActivationLinks(
@@ -82,34 +94,77 @@ func (f *fakeActivationLinkRepo) RevokeActivationLinks(
 func TestActivationLinkServiceCreateAndActivate(t *testing.T) {
 	staffID := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
 	linkID := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b643")
+	ip := netip.MustParseAddr("198.51.100.12")
 	ttl := 12 * time.Hour
 
-	repo := &fakeActivationLinkRepo{createID: linkID}
-	s := NewActivationLinkService(repo, ttl)
+	repo := &fakeActivationLinkRepo{
+		createID:      linkID,
+		activateStaff: staffID,
+		activateRole:  domain.RoleManager,
+	}
+	sessions := &fakeStaffSessions{}
+	s := NewActivationLinkService(
+		repo,
+		sessions,
+		ttl,
+		testLinkSecret,
+		"access-secret-for-tests",
+		"refresh-secret-for-tests",
+		15*time.Minute,
+	)
 
-	gotID, err := s.CreateActivationLink(context.Background(), staffID)
+	created, err := s.CreateActivationLink(context.Background(), staffID)
 	if err != nil {
 		t.Fatalf("CreateActivationLink: %v", err)
 	}
-	if gotID != linkID || repo.gotStaffID != staffID || repo.gotTTL != ttl {
-		t.Fatalf("unexpected create state: id=%v repo=%+v", gotID, repo)
+	if created.LinkID != linkID || repo.gotStaffID != staffID || repo.gotTTL != ttl {
+		t.Fatalf("unexpected create state: created=%+v repo=%+v", created, repo)
+	}
+	if len(created.Secret) != 20 {
+		t.Errorf("secret len = %d, want 20", len(created.Secret))
+	}
+	wantHash, err := cred.RefreshTokenHash(created.Secret, testLinkSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.gotSecretHash != wantHash {
+		t.Errorf("stored secret hash = %q, want %q", repo.gotSecretHash, wantHash)
 	}
 
-	if err := s.ActivateLink(context.Background(), "mgr1", "strongpass1"); err != nil {
+	tr, err := s.ActivateLink(
+		context.Background(),
+		ip,
+		linkID,
+		created.Secret,
+		"mgr1",
+		"strongpass1",
+	)
+	if err != nil {
 		t.Fatalf("ActivateLink: %v", err)
 	}
-	if repo.gotLogin != "mgr1" || repo.gotPassHash == "" || repo.gotPassHash == "strongpass1" {
-		t.Fatalf("unexpected activate args: login=%q hash=%q", repo.gotLogin, repo.gotPassHash)
+	if repo.gotLinkID != linkID || repo.gotActSecHash != wantHash || repo.gotLogin != "mgr1" {
+		t.Fatalf("unexpected activate args: %+v", repo)
+	}
+	if repo.gotPassHash == "" || repo.gotPassHash == "strongpass1" {
+		t.Fatalf("unexpected password hash: %q", repo.gotPassHash)
 	}
 	ok, err := cred.CompareHashAndPassword(repo.gotPassHash, "strongpass1")
 	if err != nil || !ok {
 		t.Fatalf("hash mismatch: ok=%v err=%v", ok, err)
+	}
+	assertRoleInAccessToken(t, tr.Access, domain.RoleManager)
+	if sessions.createCalls != 1 || sessions.gotOwner != staffID || sessions.gotIP != ip {
+		t.Fatalf("unexpected session create: %+v", sessions)
+	}
+	if sessions.gotTokenHash == "" || sessions.gotTokenHash == tr.Refresh {
+		t.Errorf("refresh token stored unhashed or empty: %q", sessions.gotTokenHash)
 	}
 }
 
 func TestActivationLinkServiceDelegationAndErrors(t *testing.T) {
 	staffID := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
 	linkID := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b643")
+	ip := netip.MustParseAddr("127.0.0.1")
 	boom := errors.New("db down")
 
 	repo := &fakeActivationLinkRepo{
@@ -119,10 +174,22 @@ func TestActivationLinkServiceDelegationAndErrors(t *testing.T) {
 		revokeOneErr:  boom,
 		revokeManyErr: boom,
 	}
-	s := NewActivationLinkService(repo, time.Hour)
+	sessions := &fakeStaffSessions{}
+	s := NewActivationLinkService(
+		repo,
+		sessions,
+		time.Hour,
+		testLinkSecret,
+		"access-secret-for-tests",
+		"refresh-secret-for-tests",
+		15*time.Minute,
+	)
 
-	if err := s.ActivateLink(context.Background(), "mgr1", "strongpass1"); !errors.Is(err, boom) {
+	if _, err := s.ActivateLink(context.Background(), ip, linkID, "secret", "mgr1", "strongpass1"); !errors.Is(err, boom) {
 		t.Fatalf("got %v, want boom", err)
+	}
+	if sessions.createCalls != 0 {
+		t.Error("session created on ActivateLink error")
 	}
 	if got, err := s.GetStaffActivationLinks(context.Background(), staffID, 0, 10, domain.ActivationLinkAll); err != nil || len(got) != 1 {
 		t.Fatalf("GetStaffActivationLinks = %+v, %v", got, err)

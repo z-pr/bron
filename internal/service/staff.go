@@ -40,6 +40,7 @@ type ActivationLinkCreator interface {
 		context.Context,
 		pgx.Tx,
 		uuid.UUID,
+		string,
 		time.Duration,
 	) (uuid.UUID, error)
 }
@@ -48,44 +49,65 @@ type StaffService struct {
 	r   StaffRepository
 	alr ActivationLinkCreator
 
-	linkTTL time.Duration
+	linkTTL    time.Duration
+	linkSecret string
 }
 
 func NewStaffService(
 	r StaffRepository,
 	alr ActivationLinkCreator,
 	linkTTL time.Duration,
+	linkSecret string,
 ) StaffService {
-	return StaffService{r, alr, linkTTL}
+	return StaffService{r, alr, linkTTL, linkSecret}
 }
 
 func (s *StaffService) CreateStaff(
 	ctx context.Context,
 	c domain.StaffCreate,
-) (uuid.UUID, error) {
+) (domain.ActivationLinkCreated, error) {
 	c.PasswordHash = ""
+
+	secret, err := cred.RandomToken(15)
+	if err != nil {
+		return domain.ActivationLinkCreated{}, err
+	}
+
+	secretHash, err := cred.RefreshTokenHash(secret, s.linkSecret)
+	if err != nil {
+		return domain.ActivationLinkCreated{}, err
+	}
 
 	tx, err := s.r.Begin(ctx)
 	if err != nil {
-		return uuid.Nil(), err
+		return domain.ActivationLinkCreated{}, err
 	}
 	defer tx.Rollback(ctx)
 
 	staffID, err := s.r.CreateStaff(ctx, tx, c)
 	if err != nil {
-		return uuid.Nil(), err
+		return domain.ActivationLinkCreated{}, err
 	}
 
-	linkID, err := s.alr.CreateActivationLinkTx(ctx, tx, staffID, s.linkTTL)
+	linkID, err := s.alr.CreateActivationLinkTx(
+		ctx,
+		tx,
+		staffID,
+		secretHash,
+		s.linkTTL,
+	)
 	if err != nil {
-		return uuid.Nil(), err
+		return domain.ActivationLinkCreated{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return uuid.Nil(), err
+		return domain.ActivationLinkCreated{}, err
 	}
 
-	return linkID, nil
+	return domain.ActivationLinkCreated{
+		LinkID: linkID,
+		Secret: secret,
+	}, nil
 }
 
 func (s *StaffService) GetStaffByID(

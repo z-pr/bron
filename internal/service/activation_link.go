@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/netip"
 	"time"
 	"uuid"
 
@@ -9,14 +10,25 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
+type SessionCreator interface {
+	CreateSession(context.Context, uuid.UUID, string, netip.Addr) error
+}
+
 type ActivationLinkRepository interface {
 	CreateActivationLink(
 		context.Context,
 		uuid.UUID,
+		string,
 		time.Duration,
 	) (uuid.UUID, error)
 
-	ActivateLink(context.Context, string, string) error
+	ActivateLink(
+		context.Context,
+		uuid.UUID,
+		string,
+		string,
+		string,
+	) (uuid.UUID, domain.Role, error)
 
 	GetStaffActivationLinks(
 		context.Context,
@@ -37,35 +49,120 @@ type ActivationLinkRepository interface {
 }
 
 type ActivationLinkService struct {
-	r ActivationLinkRepository
+	r        ActivationLinkRepository
+	sessions SessionCreator
 
-	linkTTL time.Duration
+	linkTTL       time.Duration
+	linkSecret    string
+	accessSecret  string
+	refreshSecret string
+	accessTTL     time.Duration
 }
 
 func NewActivationLinkService(
 	r ActivationLinkRepository,
+	sessions SessionCreator,
 	linkTTL time.Duration,
+	linkSecret string,
+	accessSecret string,
+	refreshSecret string,
+	accessTTL time.Duration,
 ) ActivationLinkService {
-	return ActivationLinkService{r, linkTTL}
+	return ActivationLinkService{
+		r:             r,
+		sessions:      sessions,
+		linkTTL:       linkTTL,
+		linkSecret:    linkSecret,
+		accessSecret:  accessSecret,
+		refreshSecret: refreshSecret,
+		accessTTL:     accessTTL,
+	}
 }
 
 func (s *ActivationLinkService) CreateActivationLink(
 	ctx context.Context,
 	staffID uuid.UUID,
-) (uuid.UUID, error) {
-	return s.r.CreateActivationLink(ctx, staffID, s.linkTTL)
+) (domain.ActivationLinkCreated, error) {
+	secret, err := cred.RandomToken(15)
+	if err != nil {
+		return domain.ActivationLinkCreated{}, err
+	}
+
+	secretHash, err := cred.RefreshTokenHash(secret, s.linkSecret)
+	if err != nil {
+		return domain.ActivationLinkCreated{}, err
+	}
+
+	linkID, err := s.r.CreateActivationLink(
+		ctx,
+		staffID,
+		secretHash,
+		s.linkTTL,
+	)
+	if err != nil {
+		return domain.ActivationLinkCreated{}, err
+	}
+
+	return domain.ActivationLinkCreated{
+		LinkID: linkID,
+		Secret: secret,
+	}, nil
 }
 
 func (s *ActivationLinkService) ActivateLink(
 	ctx context.Context,
-	login, password string,
-) error {
-	passHash, err := cred.GenerateHash(password, &cred.DefaultParams)
+	ip netip.Addr,
+	id uuid.UUID,
+	secret, login, password string,
+) (domain.TokenResponse, error) {
+	secretHash, err := cred.RefreshTokenHash(secret, s.linkSecret)
 	if err != nil {
-		return err
+		return domain.TokenResponse{}, err
 	}
 
-	return s.r.ActivateLink(ctx, login, string(passHash))
+	passHash, err := cred.GenerateHash(password, &cred.DefaultParams)
+	if err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	staffID, role, err := s.r.ActivateLink(
+		ctx,
+		id,
+		secretHash,
+		login,
+		string(passHash),
+	)
+	if err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	if role == "" {
+		return domain.TokenResponse{}, ErrPrincipalWithoutRole
+	}
+
+	accessToken, err := cred.GenerateToken(
+		staffID,
+		role,
+		s.accessTTL,
+		s.accessSecret,
+	)
+	if err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	refreshToken, refHash, err := newRefreshTokenPair(s.refreshSecret)
+	if err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	if err := s.sessions.CreateSession(ctx, staffID, refHash, ip); err != nil {
+		return domain.TokenResponse{}, err
+	}
+
+	return domain.TokenResponse{
+		Access:  accessToken,
+		Refresh: refreshToken,
+	}, nil
 }
 
 func (s *ActivationLinkService) GetStaffActivationLinks(

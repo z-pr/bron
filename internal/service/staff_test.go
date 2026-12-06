@@ -13,6 +13,8 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
+const testLinkSecret = "test-link-secret-0123456789abcdef"
+
 type fakeTx struct {
 	pgx.Tx
 	committed  bool
@@ -125,21 +127,24 @@ func (f *fakeStaffRepo) GetStaffCredentials(
 }
 
 type fakeLinkCreator struct {
-	linkID     uuid.UUID
-	err        error
-	gotStaffID uuid.UUID
-	gotTTL     time.Duration
-	called     bool
+	linkID        uuid.UUID
+	err           error
+	gotStaffID    uuid.UUID
+	gotSecretHash string
+	gotTTL        time.Duration
+	called        bool
 }
 
 func (f *fakeLinkCreator) CreateActivationLinkTx(
 	_ context.Context,
 	_ pgx.Tx,
 	staffID uuid.UUID,
+	secretHash string,
 	ttl time.Duration,
 ) (uuid.UUID, error) {
 	f.called = true
 	f.gotStaffID = staffID
+	f.gotSecretHash = secretHash
 	f.gotTTL = ttl
 	return f.linkID, f.err
 }
@@ -152,7 +157,7 @@ func TestStaffServiceCreateStaff(t *testing.T) {
 	tx := &fakeTx{}
 	repo := &fakeStaffRepo{tx: tx, createID: staffID}
 	links := &fakeLinkCreator{linkID: linkID}
-	s := NewStaffService(repo, links, ttl)
+	s := NewStaffService(repo, links, ttl, testLinkSecret)
 
 	got, err := s.CreateStaff(context.Background(), domain.StaffCreate{
 		Login:        "manager1",
@@ -162,8 +167,18 @@ func TestStaffServiceCreateStaff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateStaff: %v", err)
 	}
-	if got != linkID {
-		t.Errorf("got linkID %v, want %v", got, linkID)
+	if got.LinkID != linkID {
+		t.Errorf("got linkID %v, want %v", got.LinkID, linkID)
+	}
+	if len(got.Secret) != 20 {
+		t.Errorf("secret len = %d, want 20", len(got.Secret))
+	}
+	wantHash, err := cred.RefreshTokenHash(got.Secret, testLinkSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if links.gotSecretHash != wantHash {
+		t.Errorf("secret hash = %q, want %q", links.gotSecretHash, wantHash)
 	}
 	if repo.gotCreate.PasswordHash != "" {
 		t.Errorf("PasswordHash = %q, want empty", repo.gotCreate.PasswordHash)
@@ -182,7 +197,7 @@ func TestStaffServiceCreateStaffErrors(t *testing.T) {
 	t.Run("begin fails", func(t *testing.T) {
 		repo := &fakeStaffRepo{beginErr: boom}
 		links := &fakeLinkCreator{}
-		s := NewStaffService(repo, links, time.Hour)
+		s := NewStaffService(repo, links, time.Hour, testLinkSecret)
 
 		if _, err := s.CreateStaff(context.Background(), domain.StaffCreate{}); !errors.Is(err, boom) {
 			t.Fatalf("got %v, want boom", err)
@@ -196,7 +211,7 @@ func TestStaffServiceCreateStaffErrors(t *testing.T) {
 		tx := &fakeTx{}
 		repo := &fakeStaffRepo{tx: tx, createErr: boom}
 		links := &fakeLinkCreator{}
-		s := NewStaffService(repo, links, time.Hour)
+		s := NewStaffService(repo, links, time.Hour, testLinkSecret)
 
 		if _, err := s.CreateStaff(context.Background(), domain.StaffCreate{}); !errors.Is(err, boom) {
 			t.Fatalf("got %v, want boom", err)
@@ -213,7 +228,7 @@ func TestStaffServiceCreateStaffErrors(t *testing.T) {
 		tx := &fakeTx{}
 		repo := &fakeStaffRepo{tx: tx}
 		links := &fakeLinkCreator{err: boom}
-		s := NewStaffService(repo, links, time.Hour)
+		s := NewStaffService(repo, links, time.Hour, testLinkSecret)
 
 		if _, err := s.CreateStaff(context.Background(), domain.StaffCreate{}); !errors.Is(err, boom) {
 			t.Fatalf("got %v, want boom", err)
@@ -227,7 +242,7 @@ func TestStaffServiceCreateStaffErrors(t *testing.T) {
 		tx := &fakeTx{commitErr: boom}
 		repo := &fakeStaffRepo{tx: tx}
 		links := &fakeLinkCreator{linkID: uuid.New()}
-		s := NewStaffService(repo, links, time.Hour)
+		s := NewStaffService(repo, links, time.Hour, testLinkSecret)
 
 		if _, err := s.CreateStaff(context.Background(), domain.StaffCreate{}); !errors.Is(err, boom) {
 			t.Fatalf("got %v, want boom", err)
@@ -245,7 +260,7 @@ func TestStaffServiceUpdatePasswordAndDelegation(t *testing.T) {
 		list:  []domain.StaffSafe{{ID: id}},
 		creds: domain.StaffCredentials{ID: id},
 	}
-	s := NewStaffService(repo, &fakeLinkCreator{}, time.Hour)
+	s := NewStaffService(repo, &fakeLinkCreator{}, time.Hour, testLinkSecret)
 
 	if err := s.UpdatePassword(context.Background(), id, "newsecret1"); err != nil {
 		t.Fatalf("UpdatePassword: %v", err)
