@@ -1,4 +1,3 @@
-// Package config
 package config
 
 import (
@@ -6,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,23 +17,13 @@ const (
 	configFileName = "~/.config/bron/bron.toml"
 	minKeyLength   = 20
 
-	// Defaults keep the old hard-coded "localhost:5432" behaviour for anyone
-	// who does not set the variables, while letting the test harness point the
-	// app at an ephemeral database.
 	DefaultDBHost = "localhost"
 	DefaultDBPort = "5432"
 
-	// The admin account is a single row seeded from the environment, so its
-	// password is never in a file under version control. adminLoginMin mirrors
-	// ck_staff_login in 00002_staff.sql and adminPasswordMin mirrors
-	// handler.passwordMin; all three must change together.
 	adminLoginMin    = 3
 	adminLoginMax    = 50
 	adminPasswordMin = 8
 
-	// adminLoginChars is the same alphabet ck_staff_login allows. Checked here so
-	// a typo in the environment fails at startup instead of leaving a row that
-	// no login path can ever match.
 	adminLoginChars = "abcdefghijklmnopqrstuvwxyz0123456789._-"
 )
 
@@ -50,17 +40,15 @@ type Config struct {
 	DBName     string
 	DBPassword string
 
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
+
 	LogLevel  string
 	LogFormat string
 
-	// RateLimit is the per-IP request budget per minute. Zero means "let the
-	// router apply its default", so the number lives in one place.
 	RateLimit int
 
-	// AdminLogin and AdminPassword describe the single admin account. Both are
-	// empty when the environment does not name them, and the app then starts
-	// without seeding any staff — which is what development and the test harness
-	// rely on.
 	AdminLogin    string
 	AdminPassword string
 
@@ -75,8 +63,6 @@ type tomlConfig struct {
 	RefreshEnvKey string `toml:"refresh_env_key"`
 	LinkSecretEnv string `toml:"link_secret_env"`
 
-	// Names of the environment variables holding the single admin's login and
-	// password. The values themselves stay out of the file.
 	AdminEnvLogin    string `toml:"admin_env_login"`
 	AdminEnvPassword string `toml:"admin_env_password"`
 
@@ -109,9 +95,7 @@ func envOr(key, fallback string) string {
 }
 
 func Load() (Config, error) {
-	// A missing .env is not fatal: the variables may come from the real
-	// environment, which is how containers and the API test harness supply
-	// them. godotenv never overrides a variable that is already set.
+
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
@@ -192,6 +176,16 @@ func Load() (Config, error) {
 	c.DBHost = envOr("POSTGRES_HOST", DefaultDBHost)
 	c.DBPort = envOr("POSTGRES_PORT", DefaultDBPort)
 
+	c.RedisAddr = os.Getenv("REDIS_ADDR")
+	c.RedisPassword = os.Getenv("REDIS_PASSWORD")
+	if rawDB := os.Getenv("REDIS_DB"); rawDB != "" {
+		db, err := strconv.Atoi(rawDB)
+		if err != nil || db < 0 {
+			return Config{}, fmt.Errorf("REDIS_DB must be a non-negative integer")
+		}
+		c.RedisDB = db
+	}
+
 	if tc.AccessTTL <= 0 {
 		return Config{}, fmt.Errorf(
 			"access_ttl property should be bigger than 0",
@@ -220,12 +214,6 @@ func Load() (Config, error) {
 	return c, nil
 }
 
-// adminCredentials reads the single admin account from the environment, named by
-// the config the same way the signing keys are.
-//
-// Both variables or neither: a login without a password would seed a row nobody
-// can authenticate with, and a password without a login has nothing to name.
-// Empty is a valid state — the app then starts without seeding staff.
 func adminCredentials(tc tomlConfig) (login, password string, err error) {
 	if tc.AdminEnvLogin == "" && tc.AdminEnvPassword == "" {
 		return "", "", nil

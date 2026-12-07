@@ -24,9 +24,6 @@ func TestConfigFileExpandsHome(t *testing.T) {
 	}
 }
 
-// The admin account is described by two environment variables named in the
-// config. Neither half alone is a usable account, and "nothing configured" must
-// stay valid so development and the test harness start without seeding staff.
 func TestAdminCredentials(t *testing.T) {
 	const key = "BRON_TEST_ADMIN_LOGIN"
 	const secret = "BRON_TEST_ADMIN_PASSWORD"
@@ -196,5 +193,53 @@ refresh_ttl = "360h"
 	}
 	if cfg.LinkSecret != "link-secret-0123456789" {
 		t.Errorf("LinkSecret = %q", cfg.LinkSecret)
+	}
+}
+
+func TestLoadRedisConfig(t *testing.T) {
+	t.Setenv("TEST_ACCESS_KEY", "access-secret-0123456789")
+	t.Setenv("TEST_REFRESH_KEY", "refresh-secret-0123456789")
+
+	path := filepath.Join(t.TempDir(), "bron.toml")
+	body := `addr = ":8080"
+access_env_key = "TEST_ACCESS_KEY"
+refresh_env_key = "TEST_REFRESH_KEY"
+access_ttl = "15m"
+refresh_ttl = "360h"
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BRON_CONFIG", path)
+
+	t.Setenv("REDIS_ADDR", "")
+	t.Setenv("REDIS_PASSWORD", "")
+	t.Setenv("REDIS_DB", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unset redis env: %v", err)
+	}
+	if cfg.RedisAddr != "" || cfg.RedisPassword != "" || cfg.RedisDB != 0 {
+		t.Fatalf("unexpected redis config: %+v", cfg)
+	}
+
+	t.Setenv("REDIS_ADDR", "127.0.0.1:6379")
+	t.Setenv("REDIS_PASSWORD", "redispass")
+	t.Setenv("REDIS_DB", "2")
+
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("valid redis env: %v", err)
+	}
+	if cfg.RedisAddr != "127.0.0.1:6379" || cfg.RedisPassword != "redispass" || cfg.RedisDB != 2 {
+		t.Fatalf("unexpected redis config: %+v", cfg)
+	}
+
+	for _, bad := range []string{"abc", "-1"} {
+		t.Setenv("REDIS_DB", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("REDIS_DB=%q accepted", bad)
+		}
 	}
 }
