@@ -21,9 +21,6 @@ type envelope struct {
 	Error *errorBody `json:"error,omitempty"`
 }
 
-// writeJSON sends a successful payload. Every success in this API is 200 and
-// the body is written exactly as the service returned it — no envelope, so a
-// client parses one shape for data and another only for errors.
 func writeJSON(w http.ResponseWriter, r *http.Request, data any) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
@@ -40,14 +37,11 @@ func writeJSON(w http.ResponseWriter, r *http.Request, data any) {
 	}
 }
 
-// writeNoContent ends a successful request that has nothing to return.
 func writeNoContent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Request-Id", middleware.GetReqID(r.Context()))
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// writeError is the single exit for every failure. Internal causes are logged
-// with the request id and replaced by a fixed message in the response.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	e := translate(err)
 

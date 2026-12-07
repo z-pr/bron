@@ -30,7 +30,7 @@ const (
 )
 
 var truncateTables = []string{
-	"sessions", "top_ups", "accounts", "staff", "principals", "users",
+	"hotels", "sessions", "top_ups", "accounts", "staff", "principals", "users",
 }
 
 func Container() (*pgxpool.Pool, func() error, error) {

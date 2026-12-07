@@ -23,9 +23,6 @@ func parseID(id string) (uuid.UUID, error) {
 	return parsed, nil
 }
 
-// This package is the only place the request contract is defined: the service
-// layer receives values that are already shaped and bounded, and does not
-// re-check them.
 const (
 	passwordMin   = 8
 	passwordMax   = 30
@@ -61,8 +58,7 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	}
 
 	if se, ok := errors.AsType[*json.SemanticError](err); ok {
-		// The pointer names the member that was rejected: an unknown field or a
-		// value of the wrong JSON type.
+
 		writeError(w, r, invalidFields(FieldError{
 			fieldOf(se),
 			"invalid_field",
@@ -147,12 +143,6 @@ func validPhone(field, raw string) (string, *FieldError) {
 	return v, nil
 }
 
-// validName trims the edges, collapses runs of inner whitespace and applies the
-// length bounds. The value it returns is what gets stored, so the service can
-// take it as-is.
-//
-// Unlike validEmail/validPhone/validPassword there is no field parameter: the
-// name is only ever reported under one key.
 func validName(raw string) (string, *FieldError) {
 	return validNameField("name", raw)
 }

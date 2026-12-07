@@ -12,8 +12,6 @@ import (
 	"github.com/z-pr/bron/internal/repository"
 )
 
-// fakeAdmin implements AdminRepository. It records writes so the tests can prove
-// EnsureAdmin only touches storage when the environment really differs.
 type fakeAdmin struct {
 	existing *domain.StaffCredentials
 	getErr   error
@@ -94,8 +92,6 @@ func TestEnsureAdminIsSilentWhenNothingDiffers(t *testing.T) {
 	}
 }
 
-// Rotating the admin password is editing one environment variable and
-// restarting; the stored hash has to follow.
 func TestEnsureAdminRehashesOnPasswordChange(t *testing.T) {
 	repo := &fakeAdmin{existing: &domain.StaffCredentials{
 		ID:           uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642"),
@@ -122,7 +118,6 @@ func TestEnsureAdminRehashesOnPasswordChange(t *testing.T) {
 	}
 }
 
-// Nothing configured is the normal development state, not an error.
 func TestEnsureAdminWithoutConfiguration(t *testing.T) {
 	for _, tc := range []struct{ login, password string }{
 		{login: "", password: ""},
@@ -144,8 +139,6 @@ func TestEnsureAdminWithoutConfiguration(t *testing.T) {
 	}
 }
 
-// A storage failure must not be taken for "no such row", or every restart would
-// attempt to create a second admin.
 func TestEnsureAdminPropagatesStorageError(t *testing.T) {
 	boom := errors.New("connection refused")
 	repo := &fakeAdmin{getErr: boom}
@@ -165,7 +158,6 @@ func TestEnsureAdminPropagatesStorageError(t *testing.T) {
 func TestEnsureAdminPropagatesCreateError(t *testing.T) {
 	boom := errors.New("duplicate key value violates unique constraint")
 
-	// The lookup finds nothing, so the create path runs and then fails.
 	failing := &createFails{fakeAdmin: &fakeAdmin{}, err: boom}
 
 	changed, err := EnsureAdmin(context.Background(), failing, "superadmin", adminPass)
@@ -177,8 +169,6 @@ func TestEnsureAdminPropagatesCreateError(t *testing.T) {
 	}
 }
 
-// createFails is a fakeAdmin whose insert fails, which is how a second admin row
-// would surface.
 type createFails struct {
 	*fakeAdmin
 	err error

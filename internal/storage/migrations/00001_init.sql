@@ -11,7 +11,6 @@ CREATE FUNCTION touch_updated_at() RETURNS trigger
 	$$;
 -- +goose StatementEnd
 
--- user specific
 CREATE TABLE users(
 	id UUID PRIMARY KEY DEFAULT uuidv7(),
 

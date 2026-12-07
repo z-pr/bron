@@ -23,10 +23,6 @@ func (s *UserService) GetUserByIDPurge(
 	return s.r.GetUserByIDPurge(ctx, userID)
 }
 
-// UpdateUserPurge passes the update through as it arrived: which fields are
-// present, and whether their values are well-formed, is decided at the edge.
-// A nil pointer means "leave this column alone", which COALESCE in the
-// repository honours.
 func (s *UserService) UpdateUserPurge(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -35,10 +31,6 @@ func (s *UserService) UpdateUserPurge(
 	return s.r.UpdateUserPurge(ctx, userID, u)
 }
 
-// UpdatePassword also expires every live session of the account, so a stolen
-// refresh token stops working the moment the password is changed. The access
-// token of the caller keeps working until its own expiry: it is a stateless
-// JWT with no reference to a session row, which is why this cannot revoke it.
 func (s *UserService) UpdatePassword(
 	ctx context.Context,
 	id uuid.UUID,

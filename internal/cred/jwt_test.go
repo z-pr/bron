@@ -34,9 +34,6 @@ func TestRoleSurvivesTheToken(t *testing.T) {
 	}
 }
 
-// A token minted before roles existed must still verify, with an empty role.
-// Nothing routes on a role yet, so this is what keeps live sessions working
-// across the deploy.
 func TestTokenWithoutRoleVerifies(t *testing.T) {
 	claims := jwt.RegisteredClaims{
 		Subject: uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642").

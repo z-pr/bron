@@ -9,8 +9,6 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
-// fakeUser implements UserRepository so the profile service can be exercised
-// without Postgres.
 type fakeUser struct {
 	gotUpdate    domain.UserUpdate
 	getErr       error
@@ -127,8 +125,6 @@ func TestUpdatePasswordStoresHashAndRevokes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// One call, and it is the atomic password+revoke method: a separate revoke
-	// would leave a window where the old password is gone but its sessions live.
 	if len(repo.calls) != 1 ||
 		repo.calls[0] != "UpdatePasswordAndRevokeSessions" {
 		t.Fatalf("calls = %v", repo.calls)
@@ -138,7 +134,6 @@ func TestUpdatePasswordStoresHashAndRevokes(t *testing.T) {
 	}
 }
 
-// Storage failures must surface unchanged, not as a validation complaint.
 func TestUpdatePasswordPropagatesStorageError(t *testing.T) {
 	boom := errors.New("connection refused")
 	s := NewUserService(&fakeUser{passErr: boom})
@@ -155,7 +150,6 @@ func TestUpdatePasswordPropagatesStorageError(t *testing.T) {
 	}
 }
 
-// The service must not reshape what the edge already normalised.
 func TestUpdateUserPurgePassesValuesThrough(t *testing.T) {
 	repo := &fakeUser{}
 	s := NewUserService(repo)
@@ -183,7 +177,6 @@ func TestUpdateUserPurgePassesValuesThrough(t *testing.T) {
 	}
 }
 
-// Omitted fields must stay nil so COALESCE in the repository leaves them alone.
 func TestUpdateUserPurgeLeavesAbsentFieldsNil(t *testing.T) {
 	repo := &fakeUser{}
 	s := NewUserService(repo)
@@ -201,8 +194,6 @@ func TestUpdateUserPurgeLeavesAbsentFieldsNil(t *testing.T) {
 	}
 }
 
-// GetSession builds a SessionList from SessionSafe field by field, so a new
-// column can be dropped silently; this pins the call path.
 func TestGetSessionReadsThroughSafeVariant(t *testing.T) {
 	repo := &fakeUser{}
 	s := NewUserService(repo)

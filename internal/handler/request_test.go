@@ -22,11 +22,11 @@ func TestValidEmail(t *testing.T) {
 		{in: "@example.com", wantErr: true},
 		{in: "a@", wantErr: true},
 		{in: "a@@b.com", wantErr: true},
-		{in: "a@b", wantErr: true}, // no dot in the domain
+		{in: "a@b", wantErr: true},
 		{in: "a@.b.com", wantErr: true},
 		{in: "a@b..com", wantErr: true},
 		{in: "a@b.com.", wantErr: true},
-		{in: "Иван <a@b.co>", wantErr: true}, // mail.ParseAddress accepts this
+		{in: "Иван <a@b.co>", wantErr: true},
 		{in: "a b@c.com", wantErr: true},
 	} {
 		got, fe := validEmail("email", tc.in)
@@ -61,8 +61,6 @@ func TestValidEmailTooLong(t *testing.T) {
 	}
 }
 
-// The old canonicalizer left "+" in place, so the standard Russian format was
-// rejected as "10 chars long".
 func TestValidPhoneNormalises(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{in: "9161234567", want: "9161234567"},
@@ -109,8 +107,6 @@ func TestValidPhoneRejects(t *testing.T) {
 	}
 }
 
-// The name used to be cut at the first space by the service; the handler must
-// keep it whole and reject only real problems.
 func TestValidName(t *testing.T) {
 	got, fe := validName("  Anna   Petrowna ")
 	if fe != nil {
@@ -143,7 +139,7 @@ func TestValidPassword(t *testing.T) {
 		{in: "", wantErr: "required"},
 		{in: "x", wantErr: "too_short"},
 		{in: "abcdefgh", wantErr: ""},
-		{in: strings.Repeat("a", passwordMax), wantErr: ""}, // exactly passwordMax
+		{in: strings.Repeat("a", passwordMax), wantErr: ""},
 		{in: strings.Repeat("a", passwordMax+1), wantErr: "too_long"},
 	} {
 		fe := validPassword("password", tc.in)
@@ -159,7 +155,6 @@ func TestValidPassword(t *testing.T) {
 	}
 }
 
-// limit used to make offset mandatory and turned both bad values into a 500.
 func TestParsePage(t *testing.T) {
 	for _, tc := range []struct {
 		query      map[string][]string

@@ -1,4 +1,3 @@
-// Package router
 package router
 
 import (
@@ -11,12 +10,8 @@ import (
 	"github.com/go-chi/httprate"
 )
 
-// HealthPath is the liveness probe. It answers without touching the database,
-// so it stays useful while the pool is degraded.
 const HealthPath = "/healthz"
 
-// DefaultRateLimit is the per-IP request budget applied when the config does
-// not set one.
 const DefaultRateLimit = 60
 
 var trustedProxyCIDRs = []string{
@@ -70,10 +65,6 @@ func New(rateLimitPerMinute int) *chi.Mux {
 		MaxAge:           300,
 	}))
 
-	// chi requires every middleware to be registered before any route, so the
-	// probe cannot simply be mounted ahead of the limiter. It is exempted here
-	// instead: an orchestrator may poll it far more often than the API budget
-	// allows, and a health check that can answer 429 is worse than none.
 	limited := httprate.LimitBy(
 		rateLimitPerMinute,
 		time.Minute,

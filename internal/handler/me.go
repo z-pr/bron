@@ -44,7 +44,7 @@ func RegisterMeHandler(
 
 		r.Route("/sessions", func(r chi.Router) {
 			r.Get("/", getSessions(s))
-			// r.Get("/revoke", revokeSession(s))
+
 		})
 	})
 }

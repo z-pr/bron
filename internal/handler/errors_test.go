@@ -110,8 +110,6 @@ func TestTranslate(t *testing.T) {
 	}
 }
 
-// An already-annotated error must survive untouched, so validation performed in
-// the handler is not re-mapped into a generic message.
 func TestTranslateKeepsExistingAppError(t *testing.T) {
 	orig := invalidFields(FieldError{"email", "required", "Укажите почту."})
 	got := translate(wrapDeep(orig))
@@ -128,7 +126,6 @@ func wrapDeep(err error) error {
 	return errors.Join(errors.New("context: while registering"), err)
 }
 
-// The client-facing text is Russian and never the driver's words.
 func TestMessagesAreRussianAndClean(t *testing.T) {
 	inputs := []error{
 		repository.ErrUserNotFound,
@@ -154,8 +151,6 @@ func TestMessagesAreRussianAndClean(t *testing.T) {
 	}
 }
 
-// Sign-in must not reveal whether an account exists: both branches have to
-// produce the same kind, code and message.
 func TestMaskLoginFailureIsIndistinguishable(t *testing.T) {
 	unknown := translate(maskLoginFailure(repository.ErrUserNotFound))
 	wrongPassword := translate(maskLoginFailure(service.ErrInvalidCredentials))
@@ -169,7 +164,6 @@ func TestMaskLoginFailureIsIndistinguishable(t *testing.T) {
 		t.Fatalf("kind = %v, want Unauthenticated", unknown.Kind)
 	}
 
-	// A malformed request stays a 400, it is not masked into 401.
 	bad := invalidFields(FieldError{"unq", "required", "Укажите почту."})
 	if got := maskLoginFailure(bad); !errors.Is(got, bad) {
 		t.Fatalf("validation error was masked: %v", got)
@@ -178,7 +172,6 @@ func TestMaskLoginFailureIsIndistinguishable(t *testing.T) {
 		t.Fatal("validation error lost its kind")
 	}
 
-	// An infrastructure failure must not be reported as bad credentials.
 	down := translate(maskLoginFailure(errors.New("connect: connection refused")))
 	if down.Kind != Internal {
 		t.Fatalf("kind = %v, want Internal", down.Kind)

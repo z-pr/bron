@@ -1,4 +1,3 @@
-// Package cred
 package cred
 
 import (
@@ -14,11 +13,6 @@ import (
 
 var ErrInvalidToken = errors.New("invalid token")
 
-// Claims carries the role next to the standard registered claims so
-// router.RequireRole can authorise a request without touching the database.
-//
-// Tokens issued before the role existed verify fine with Role empty: nothing
-// routes on a role yet, and Subject is what the existing handlers read.
 type Claims struct {
 	Role domain.Role `json:"role,omitempty"`
 

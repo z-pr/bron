@@ -30,8 +30,6 @@ func tokenFor(t *testing.T, role domain.Role) string {
 	return raw
 }
 
-// withClaims is how a unit test reaches RequireRole without a live token: the
-// middleware reads exactly what Auth would have put in the context.
 func withClaims(role domain.Role) context.Context {
 	return context.WithValue(
 		context.Background(),
@@ -72,15 +70,14 @@ func TestRequireRole(t *testing.T) {
 			want:  http.StatusForbidden,
 		},
 		{
-			// A token minted before roles existed.
+
 			name:  "empty role is not allowed anywhere",
 			roles: []domain.Role{domain.RoleUser},
 			ctx:   withClaims(""),
 			want:  http.StatusForbidden,
 		},
 		{
-			// Wiring bug rather than a client error, but the safe answer is
-			// still to refuse.
+
 			name:  "mounted without Auth",
 			roles: []domain.Role{domain.RoleAdmin},
 			ctx:   context.Background(),
@@ -101,7 +98,6 @@ func TestRequireRole(t *testing.T) {
 	}
 }
 
-// The 401/403 split is what the client branches on, so it must not collapse.
 func TestForbiddenCarriesNoAuthChallenge(t *testing.T) {
 	rec := httptest.NewRecorder()
 	RequireRole(domain.RoleAdmin)(http.HandlerFunc(ok)).

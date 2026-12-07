@@ -9,18 +9,8 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
-// sessionColumns is shared by every session read so the list cannot drift from
-// the Scan targets. token_hash is deliberately absent: no caller needs the hash
-// back, and selecting it invites it into a response struct.
-//
-// principal_id names the owner, a row in either users or staff; since 00002 that
-// is what a session belongs to.
 const sessionColumns = "id, principal_id, ip, created_at, expires_at"
 
-// revokedExpiry expires a session without breaking CHECK (expires_at >
-// created_at). Using the application clock here is unsafe: when the API host
-// trails the database clock, now() can be earlier than created_at and the
-// update fails outright.
 const revokedExpiry = "created_at + interval '1 microsecond'"
 
 func (r *UserRepository) CreateSession(
@@ -78,20 +68,13 @@ func (r *UserRepository) revoke(
 	}
 
 	if ct.RowsAffected() == 0 {
-		// Not a missing owner: these statements are keyed on the session, so a
-		// zero count means it was already gone or already expired.
+
 		return ErrSessionNotFound
 	}
 
 	return nil
 }
 
-// RefreshSession rotates the token hash and returns the owner together with its
-// role, because the caller has to mint a new access token and a staff session
-// must not come back as a client token.
-//
-// The role is not stored on principals: it is 'user' for a row in users and
-// staff.role otherwise, so there is one place to change an employee's role.
 func (r *UserRepository) RefreshSession(
 	ctx context.Context,
 	oldTokenHash, newTokenHash string,
@@ -155,10 +138,6 @@ func (r *UserRepository) GetUserSessionsPurge(
 		ORDER BY s.created_at DESC
 		OFFSET $2 LIMIT $3`
 
-	// Both bounds reach SQL as bigint and one of them sizes a make(), so they
-	// are clamped here rather than trusted from the caller. A uint64 above
-	// MaxInt64 cannot even be encoded into int8, and an unclamped capacity
-	// panics with "makeslice: cap out of range".
 	if limit > maxPageCap {
 		limit = maxPageCap
 	}
