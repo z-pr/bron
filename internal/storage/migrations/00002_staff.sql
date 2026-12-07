@@ -66,6 +66,8 @@ DROP INDEX idx_sessions_user_created;
 CREATE INDEX idx_sessions_principal_created ON sessions(principal_id, created_at DESC);
 
 -- +goose Down
+DELETE FROM sessions WHERE principal_id IN (SELECT id FROM staff);
+
 ALTER TABLE sessions DROP CONSTRAINT fk_sessions_principal;
 ALTER TABLE sessions RENAME COLUMN principal_id TO user_id;
 

@@ -1,9 +1,12 @@
 -- +goose Up
 
-ALTER TABLE staff ADD COLUMN first_name TEXT NOT NULL;
+ALTER TABLE staff ADD COLUMN first_name TEXT NOT NULL DEFAULT '';
+UPDATE staff SET first_name = login WHERE first_name = '';
+ALTER TABLE staff ALTER COLUMN first_name DROP DEFAULT;
 ALTER TABLE staff ADD COLUMN last_name TEXT;
 
 ALTER TABLE staff ADD COLUMN status TEXT NOT NULL DEFAULT 'pending';
+UPDATE staff SET status = 'activated' WHERE password_hash <> '';
 ALTER TABLE staff ADD CONSTRAINT ck_staff_status CHECK (status IN ('pending', 'activated', 'blocked'));
 
 CREATE TABLE activation_links(
