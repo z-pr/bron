@@ -22,9 +22,6 @@ func NewUserRepository(p *pgxpool.Pool, ttl time.Duration) UserRepository {
 	return UserRepository{p, ttl}
 }
 
-// CreateUserWithSession inserts the user, its account and the session that
-// logged it in as one unit, so a failed account or session insert cannot leave
-// a user that can never sign in.
 func (r *UserRepository) CreateUserWithSession(
 	ctx context.Context,
 	u domain.UserCreateDB,
@@ -48,17 +45,12 @@ func (r *UserRepository) CreateUserWithSession(
 		return uuid.Nil(), err
 	}
 
-	// No RowsAffected check: an INSERT either succeeds or returns an error, so
-	// a zero count is not a case that can occur here.
 	const insertAccount = "INSERT INTO accounts (user_id) VALUES ($1)"
 
 	if _, err := tx.Exec(ctx, insertAccount, id); err != nil {
 		return uuid.Nil(), err
 	}
 
-	// The user id doubles as the principal id — that is how principals mirrors
-	// owners — so the same value feeds both rows and the sync trigger creates the
-	// principals row in between.
 	const insertSession = `INSERT INTO sessions (principal_id, token_hash, ip, expires_at)
 		VALUES ($1, $2, $3, now() + make_interval(secs => $4))`
 
@@ -109,10 +101,7 @@ func (r *UserRepository) UpdateUserPurge(
 	id uuid.UUID,
 	u domain.UserUpdate,
 ) error {
-	// COALESCE keeps a column untouched when its pointer is nil. A unique
-	// violation on email or phone is returned as the driver error on purpose:
-	// the handler maps SQLSTATE 23505 onto a per-field answer, and translating
-	// it here would hide which constraint fired.
+
 	const query = `UPDATE users SET
 		first_name = COALESCE($2, first_name),
 		phone_number = COALESCE($3, phone_number),
@@ -131,13 +120,6 @@ func (r *UserRepository) UpdateUserPurge(
 	return nil
 }
 
-// UpdatePasswordAndRevokeSessions rotates the password hash and expires every
-// live session of that user in one transaction. Doing the revocation separately
-// would leave a window where the old password is already gone but the sessions
-// it created are still alive — exactly what a password change is meant to close.
-//
-// The caller's own access token keeps working until it expires, because it is a
-// stateless JWT with no session reference; only the refresh tokens die.
 func (r *UserRepository) UpdatePasswordAndRevokeSessions(
 	ctx context.Context,
 	id uuid.UUID,
@@ -160,7 +142,6 @@ func (r *UserRepository) UpdatePasswordAndRevokeSessions(
 		return ErrUserNotFound
 	}
 
-	// No RowsAffected check: a user with no live session is not a failure.
 	revoke := "UPDATE sessions SET expires_at = " + revokedExpiry +
 		" WHERE principal_id = $1 AND expires_at > now()"
 
@@ -171,14 +152,11 @@ func (r *UserRepository) UpdatePasswordAndRevokeSessions(
 	return tx.Commit(ctx)
 }
 
-// DeleteUserPurge marks the account for erasure after purgeDelay.
 func (r *UserRepository) DeleteUserPurge(
 	ctx context.Context,
 	id uuid.UUID,
 ) error {
-	// IS NULL, not "<> NULL": comparing to NULL yields NULL, which never passes
-	// a WHERE clause, so the old form matched no row and made DELETE /me
-	// unreachable for every user.
+
 	const query = "UPDATE users SET purge_at = $2 WHERE id = $1 AND purge_at IS NULL"
 
 	ct, err := r.p.Exec(ctx, query, id, time.Now().Add(purgeDelay))
@@ -242,4 +220,38 @@ func (r *UserRepository) GetUsers(
 	}
 
 	return users, nil
+}
+
+func (r *UserRepository) RestoreUser(
+	ctx context.Context,
+	id uuid.UUID,
+	passwordHash string,
+) error {
+	tx, err := r.p.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	const restore = `UPDATE users
+		SET purge_at = NULL, password_hash = $2
+		WHERE id = $1 AND purge_at IS NOT NULL AND purge_at > now()`
+
+	ct, err := tx.Exec(ctx, restore, id, passwordHash)
+	if err != nil {
+		return err
+	}
+
+	if ct.RowsAffected() == 0 {
+		return ErrUserNotFound
+	}
+
+	revoke := "UPDATE sessions SET expires_at = " + revokedExpiry +
+		" WHERE principal_id = $1 AND expires_at > now()"
+
+	if _, err := tx.Exec(ctx, revoke, id); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
