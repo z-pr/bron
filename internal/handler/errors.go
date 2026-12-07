@@ -30,7 +30,6 @@ type Error struct {
 	Kind    Kind
 }
 
-// FieldError points one complaint at one request field.
 type FieldError struct {
 	Field   string `json:"field"`
 	Code    string `json:"code"`
@@ -108,6 +107,26 @@ func translate(err error) *Error {
 		return newError(Conflict, "activation_link_exists",
 			"У сотрудника уже есть активная ссылка активации.")
 
+	case errors.Is(err, repository.ErrHotelNotFound):
+		return newError(NotFound, "hotel_not_found",
+			"Отель не найден.")
+
+	case errors.Is(err, repository.ErrHotelContactNotFound):
+		return newError(NotFound, "hotel_contact_not_found",
+			"Контакт отеля не найден.")
+
+	case errors.Is(err, repository.ErrHotelRoomClassNotFound):
+		return newError(NotFound, "hotel_room_class_not_found",
+			"Класс номера не найден.")
+
+	case errors.Is(err, repository.ErrHotelRoomNotFound):
+		return newError(NotFound, "hotel_room_not_found",
+			"Номер не найден.")
+
+	case errors.Is(err, repository.ErrStaffActivityNotFound):
+		return newError(NotFound, "staff_activity_not_found",
+			"Запись активности не найдена.")
+
 	case errors.Is(err, ErrInvalidUUIDFormat):
 		return newError(Internal, "internal", internalMessage)
 
@@ -124,9 +143,6 @@ func translate(err error) *Error {
 
 const internalMessage = "Произошла ошибка. Попробуйте повторить позже."
 
-// refreshFailure reports an unusable refresh token as 401 rather than 404: the
-// client needs to learn that it must sign in again, and a session is not a
-// resource it was ever given an id for.
 func refreshFailure(err error) error {
 	if errors.Is(err, repository.ErrSessionNotFound) {
 		return newError(Unauthenticated, "invalid_refresh_token",
@@ -167,7 +183,7 @@ func maskStaffLoginFailure(err error) error {
 
 func translatePg(pe *pgconn.PgError) *Error {
 	switch pe.Code {
-	case "23505": // unique_violation
+	case "23505":
 		switch pe.ConstraintName {
 		case "uq_users_email":
 			return conflictField("email", "email_taken",
@@ -181,27 +197,36 @@ func translatePg(pe *pgconn.PgError) *Error {
 		case "uq_staff_login":
 			return conflictField("login", "login_taken",
 				"Такой логин уже занят.")
+		case "uq_hotel_contacts_hotel_kind_value":
+			return conflictField("value", "contact_exists",
+				"Такой контакт уже добавлен для этого отеля.")
+		case "uq_hotel_room_classes_hotel_name":
+			return conflictField("name", "room_class_exists",
+				"Класс номера с таким названием уже существует в этом отеле.")
+		case "uq_hotel_rooms_hotel_name":
+			return conflictField("name", "room_name_taken",
+				"Номер с таким названием уже существует в этом отеле.")
 		}
 		return newError(Conflict, "already_exists",
 			"Такая запись уже существует.")
 
-	case "23503": // foreign_key_violation
+	case "23503":
 		return newError(NotFound, "not_found",
 			"Запись не найдена или была удалена.")
 
-	case "22001": // string_data_right_truncation
+	case "22001":
 		return invalidFields(FieldError{
 			pe.ColumnName, "too_long",
 			"Значение поля «" + pe.ColumnName + "» слишком длинное.",
 		})
 
-	case "23502": // not_null_violation
+	case "23502":
 		return invalidFields(FieldError{
 			pe.ColumnName, "required",
 			"Поле «" + pe.ColumnName + "» не заполнено.",
 		})
 
-	case "23514": // check_violation
+	case "23514":
 		return invalidFields(FieldError{
 			pe.ColumnName, "invalid_value",
 			"Поле «" + pe.ColumnName + "» заполнено неверно.",
