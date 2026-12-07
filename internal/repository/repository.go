@@ -14,8 +14,6 @@ var (
 	ErrAccountNotFound = errors.New("account not found")
 	ErrTopUpNotFound   = errors.New("top up not found")
 
-	// ErrStaffNotFound is raised while bootstrapping the admin account, where a
-	// missing row is the normal path rather than an error to report.
 	ErrStaffNotFound = errors.New("staff not found")
 
 	ErrActivationLinkNotFound = errors.New("activation link not found")
@@ -41,11 +39,15 @@ var (
 	ErrActivationLinkCannotRenew = errors.New(
 		"activation link cannot be renewed",
 	)
+
+	ErrHotelNotFound          = errors.New("hotel not found")
+	ErrHotelContactNotFound   = errors.New("hotel contact not found")
+	ErrHotelRoomClassNotFound = errors.New("hotel room class not found")
+	ErrHotelRoomNotFound      = errors.New("hotel room not found")
+
+	ErrStaffActivityNotFound = errors.New("staff activity not found")
 )
 
-// Pagination bounds for the list queries, whose limit and offset arrive from a
-// request. Both are also SQL bigint parameters, so a uint64 above MaxInt64
-// cannot be encoded at all, and an unclamped make() capacity panics.
 const (
 	maxPageCap    = 100
 	maxPageOffset = 1 << 24
