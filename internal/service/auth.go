@@ -31,10 +31,6 @@ func NewAuthService(
 	return AuthService{r, accessSecret, refreshSecret, accessTTL}
 }
 
-// Login stores ip as the origin address of the session it creates.
-//
-// The identifier arrives already canonicalised: the caller is responsible for
-// the shape of the input, this layer only for what storage and crypto need.
 func (s *AuthService) Login(
 	ctx context.Context,
 	ip netip.Addr,
@@ -54,8 +50,6 @@ func (s *AuthService) Login(
 		return domain.TokenResponse{}, ErrInvalidCredentials
 	}
 
-	// A client token always carries the client role; the staff roles come from
-	// staff.role and are resolved when an employee signs in.
 	accessToken, err := cred.GenerateToken(user.ID, domain.RoleUser, s.accessTTL, s.accessSecret)
 	if err != nil {
 		return domain.TokenResponse{}, err
@@ -76,9 +70,6 @@ func (s *AuthService) Login(
 	}, nil
 }
 
-// Register stores ip as the origin address of the session created with the user.
-// The field values are taken as given — shaping and bounds are enforced at the
-// edge — so the only expensive step left here is the password hash.
 func (s *AuthService) Register(
 	ctx context.Context,
 	ip netip.Addr,
@@ -117,8 +108,6 @@ func (s *AuthService) Register(
 	}, nil
 }
 
-// Refresh rotates the refresh token and issues a matching access token. The
-// old token stops working in the same statement, so a replayed one is rejected.
 func (s *AuthService) Refresh(
 	ctx context.Context,
 	token string,
@@ -138,9 +127,6 @@ func (s *AuthService) Refresh(
 		return domain.TokenResponse{}, err
 	}
 
-	// Every owner resolves to a role. An empty one means a principal with no row
-	// in either table — the mirror trigger makes that impossible while it holds,
-	// and minting a role-less token is how the corruption would go unnoticed.
 	if role == "" {
 		return domain.TokenResponse{}, ErrPrincipalWithoutRole
 	}
@@ -169,8 +155,32 @@ func (s *AuthService) RevokeSession(
 	return s.r.RevokeSessionByTokenHash(ctx, userID, tokenHash)
 }
 
-// newRefreshToken returns the plaintext token for the client and its HMAC for
-// storage. The plaintext is never persisted.
+func (s *AuthService) Restore(
+	ctx context.Context,
+	u domain.UserRestoreRequest,
+) error {
+	user, err := s.r.GetDeletedCredentials(ctx, u.Unq)
+	if err != nil {
+		return err
+	}
+
+	ok, err := cred.CompareHashAndPassword(user.PasswordHash, u.Password)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return ErrInvalidCredentials
+	}
+
+	passHash, err := cred.GenerateHash(u.NewPassword, &cred.DefaultParams)
+	if err != nil {
+		return err
+	}
+
+	return s.r.RestoreUser(ctx, user.ID, string(passHash))
+}
+
 func (s *AuthService) newRefreshToken() (token, hash string, err error) {
 	token, err = cred.RandomToken(20)
 	if err != nil {

@@ -13,8 +13,6 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
-// fakeAuth implements AuthRepository, so the service can be exercised without
-// Postgres. calls records which methods ran, in order.
 type fakeAuth struct {
 	creds     domain.UserCredentials
 	credErr   error
@@ -30,6 +28,12 @@ type fakeAuth struct {
 	refreshRole domain.Role
 	refreshErr  error
 	revokeErr   error
+
+	deletedCreds domain.UserCredentials
+	deletedErr   error
+	restoreErr   error
+	restoreID    uuid.UUID
+	restoreHash  string
 
 	oldHash, newHash string
 	calls            []string
@@ -69,15 +73,25 @@ func (f *fakeAuth) RevokeSessionByTokenHash(context.Context, uuid.UUID, string) 
 	return f.revokeErr
 }
 
+func (f *fakeAuth) GetDeletedCredentials(_ context.Context, unq string) (domain.UserCredentials, error) {
+	f.calls = append(f.calls, "GetDeletedCredentials")
+	f.gotLogin = unq
+	return f.deletedCreds, f.deletedErr
+}
+
+func (f *fakeAuth) RestoreUser(_ context.Context, id uuid.UUID, passwordHash string) error {
+	f.calls = append(f.calls, "RestoreUser")
+	f.restoreID = id
+	f.restoreHash = passwordHash
+	return f.restoreErr
+}
+
 func newAuth(r AuthRepository) AuthService {
 	return NewAuthService(r, "access-secret-for-tests", "refresh-secret-for-tests", 15*time.Minute)
 }
 
 var testIP = netip.MustParseAddr("203.0.113.7")
 
-// The service no longer reshapes input: whatever the edge validated and
-// normalised must reach storage byte for byte, otherwise the value written at
-// registration and the value looked up at login would drift apart.
 func TestRegisterStoresValuesVerbatim(t *testing.T) {
 	repo := &fakeAuth{createID: uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")}
 	s := newAuth(repo)
@@ -110,7 +124,7 @@ func TestRegisterStoresValuesVerbatim(t *testing.T) {
 	if repo.gotIP.String() != testIP.String() {
 		t.Errorf("session ip = %v, want %v", repo.gotIP, testIP)
 	}
-	// The plaintext token goes to the client, only its hash is stored.
+
 	if tr.Refresh == "" || tr.Refresh == repo.gotToken {
 		t.Errorf("plaintext refresh token stored: %q vs %q", tr.Refresh, repo.gotToken)
 	}
@@ -174,8 +188,6 @@ func TestLoginWrongPassword(t *testing.T) {
 	}
 }
 
-// A storage failure must not be reported as bad credentials, or an outage would
-// look like a wrong password to every client.
 func TestLoginStorageErrorIsNotMasked(t *testing.T) {
 	boom := errors.New("connection refused")
 	s := newAuth(&fakeAuth{credErr: boom})
@@ -210,8 +222,6 @@ func TestRefreshRotatesToken(t *testing.T) {
 	assertRoleInAccessToken(t, tr.Access, domain.RoleUser)
 }
 
-// A refreshed employee session must come back as an employee token, or the
-// staff surface would lose its authorisation on the first refresh.
 func TestRefreshKeepsStaffRole(t *testing.T) {
 	for _, role := range []domain.Role{domain.RoleAdmin, domain.RoleManager} {
 		t.Run(string(role), func(t *testing.T) {
@@ -230,8 +240,6 @@ func TestRefreshKeepsStaffRole(t *testing.T) {
 	}
 }
 
-// The mirror trigger guarantees every principal resolves to a role. If that ever
-// breaks, minting a role-less token is how it would go unnoticed.
 func TestRefreshRejectsPrincipalWithoutRole(t *testing.T) {
 	s := newAuth(&fakeAuth{
 		refreshID:   uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642"),
@@ -264,4 +272,76 @@ func hashOf(t *testing.T, pass string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestRestoreSuccessAndErrors(t *testing.T) {
+	id := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
+
+	t.Run("happy path", func(t *testing.T) {
+		r := &fakeAuth{
+			deletedCreds: domain.UserCredentials{
+				ID:           id,
+				PasswordHash: hashOf(t, "oldpass123"),
+			},
+		}
+		s := newAuth(r)
+
+		if err := s.Restore(context.Background(), domain.UserRestoreRequest{
+			Unq:         "restore@example.com",
+			Password:    "oldpass123",
+			NewPassword: "newpass456",
+		}); err != nil {
+			t.Fatalf("Restore: %v", err)
+		}
+		if r.gotLogin != "restore@example.com" || r.restoreID != id {
+			t.Fatalf("unexpected args: login=%q id=%v", r.gotLogin, r.restoreID)
+		}
+		if r.restoreHash == "" || r.restoreHash == "newpass456" {
+			t.Fatalf("invalid stored hash: %q", r.restoreHash)
+		}
+		ok, err := cred.CompareHashAndPassword(r.restoreHash, "newpass456")
+		if err != nil || !ok {
+			t.Fatalf("hash mismatch: ok=%v err=%v", ok, err)
+		}
+	})
+
+	t.Run("wrong old password", func(t *testing.T) {
+		r := &fakeAuth{
+			deletedCreds: domain.UserCredentials{
+				ID:           id,
+				PasswordHash: hashOf(t, "oldpass123"),
+			},
+		}
+		s := newAuth(r)
+
+		err := s.Restore(context.Background(), domain.UserRestoreRequest{
+			Unq:         "restore@example.com",
+			Password:    "wrongpass1",
+			NewPassword: "newpass456",
+		})
+		if !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("got %v, want ErrInvalidCredentials", err)
+		}
+		if len(r.calls) != 1 || r.calls[0] != "GetDeletedCredentials" {
+			t.Fatalf("calls = %v, want only GetDeletedCredentials", r.calls)
+		}
+	})
+
+	t.Run("missing or active user", func(t *testing.T) {
+		boom := errors.New("not found")
+		r := &fakeAuth{deletedErr: boom}
+		s := newAuth(r)
+
+		err := s.Restore(context.Background(), domain.UserRestoreRequest{
+			Unq:         "restore@example.com",
+			Password:    "oldpass123",
+			NewPassword: "newpass456",
+		})
+		if !errors.Is(err, boom) {
+			t.Fatalf("got %v, want boom", err)
+		}
+		if len(r.calls) != 1 {
+			t.Fatalf("calls = %v", r.calls)
+		}
+	})
 }
