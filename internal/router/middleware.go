@@ -45,6 +45,27 @@ func Auth(secret string) func(http.Handler) http.Handler {
 	}
 }
 
+func OptionalAuth(secret string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw := strings.TrimSpace(r.Header.Get("Authorization"))
+
+			const prefix = "Bearer "
+			if strings.HasPrefix(raw, prefix) {
+				tokenString := raw[len(prefix):]
+				if tokenString != "" {
+					if claims, err := cred.VerifyToken(tokenString, secret); err == nil {
+						ctx := context.WithValue(r.Context(), claimsKey, claims)
+						r = r.WithContext(ctx)
+					}
+				}
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func RequireRole(roles ...domain.Role) func(http.Handler) http.Handler {
 	allowed := make(map[domain.Role]struct{}, len(roles))
 	for _, role := range roles {
