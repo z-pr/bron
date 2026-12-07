@@ -1,4 +1,3 @@
-// Package handler
 package handler
 
 import (
@@ -34,6 +33,7 @@ type AuthService interface {
 	Refresh(context.Context, string) (domain.TokenResponse, error)
 
 	RevokeSession(context.Context, uuid.UUID, string) error
+	Restore(context.Context, domain.UserRestoreRequest) error
 }
 
 func MountUsers(
@@ -56,8 +56,9 @@ func RegisterAuthHandler(
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", login(s))
 		r.Post("/register", register(s))
-		// No access token here: an expired one is the usual reason to refresh.
+
 		r.Post("/refresh", refresh(s))
+		r.Post("/restore", restore(s))
 
 		r.With(router.Auth(accessSecret)).Get("/logout", logout(s))
 	})
@@ -111,8 +112,6 @@ func register(s AuthService) http.HandlerFunc {
 
 		var fields []FieldError
 
-		// A field is appended only when it failed; on success the normalised
-		// value replaces the raw one, so the service receives clean data.
 		if name, fe := validName(req.Name); fe != nil {
 			fields = append(fields, *fe)
 		} else {
@@ -152,8 +151,6 @@ func register(s AuthService) http.HandlerFunc {
 	}
 }
 
-// refresh rotates the refresh token and returns a fresh pair. The old token
-// stops working in the same database statement, so a replayed one is rejected.
 func refresh(s AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.UserRefreshRequest
@@ -228,5 +225,59 @@ func login(s AuthService) http.HandlerFunc {
 		}
 
 		writeJSON(w, r, tr)
+	}
+}
+
+func restore(s AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req domain.UserRestoreRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+
+		var fields []FieldError
+
+		unq := strings.TrimSpace(req.Unq)
+		switch {
+		case unq == "":
+			fields = append(fields, *fieldRequired("unq",
+				"Укажите почту или номер телефона."))
+		case strings.Contains(unq, "@"):
+			if normalized, fe := validEmail("unq", unq); fe != nil {
+				fields = append(fields, *fe)
+			} else {
+				unq = normalized
+			}
+		default:
+			if normalized, fe := validPhone("unq", unq); fe != nil {
+				fields = append(fields, *fe)
+			} else {
+				unq = normalized
+			}
+		}
+
+		if fe := validPassword("password", req.Password); fe != nil {
+			fields = append(fields, *fe)
+		}
+
+		if fe := validPassword("new_password", req.NewPassword); fe != nil {
+			fields = append(fields, *fe)
+		}
+
+		if len(fields) > 0 {
+			writeError(w, r, invalidFields(fields...))
+			return
+		}
+
+		req.Unq = unq
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		if err := s.Restore(ctx, req); err != nil {
+			writeError(w, r, maskLoginFailure(err))
+			return
+		}
+
+		writeNoContent(w, r)
 	}
 }
