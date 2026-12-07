@@ -16,11 +16,10 @@ import (
 var expectedTables = []string{
 	"users", "accounts", "top_ups", "sessions", "principals", "staff",
 	"activation_links", "revoked_jtis",
+	"hotels", "hotel_contacts", "hotel_room_classes", "hotel_rooms",
+	"staff_activities",
 }
 
-// Constraints and indexes whose names the handler relies on: translatePg maps
-// SQLSTATE plus the constraint name onto a per-field answer, so a rename here
-// silently degrades every client-facing error message.
 var expectedConstraints = []string{
 	"uq_users_email",
 	"uq_users_phone_number",
@@ -44,6 +43,26 @@ var expectedConstraints = []string{
 	"uq_revoked_jtis_jti",
 	"ck_revoked_jtis_ttl",
 	"ck_activation_links_secret_hash",
+	"ck_hotels_name",
+	"ck_hotels_country",
+	"ck_hotels_city",
+	"ck_hotels_address",
+	"ck_hotels_status",
+	"uq_hotel_contacts_hotel_kind_value",
+	"ck_hotel_contacts_kind",
+	"ck_hotel_contacts_value",
+	"uq_hotel_room_classes_hotel_name",
+	"uq_hotel_room_classes_hotel_id",
+	"ck_hotel_room_classes_name",
+	"uq_hotel_rooms_hotel_name",
+	"fk_hotel_rooms_class",
+	"ck_hotel_rooms_name",
+	"ck_hotel_rooms_max_persons",
+	"ck_hotel_rooms_night_price",
+	"ck_hotel_rooms_status",
+	"ck_staff_activities_action",
+	"ck_staff_activities_entity_type",
+	"ck_staff_activities_details",
 }
 
 var expectedIndexes = []string{
@@ -53,22 +72,20 @@ var expectedIndexes = []string{
 	"idx_sessions_expires_at",
 	"idx_activation_links_staff_created",
 	"idx_revoked_jtis_expires_at",
+	"idx_hotels_country_city",
+	"idx_hotels_status",
+	"idx_hotel_contacts_hotel_id",
+	"idx_hotel_room_classes_hotel_id",
+	"idx_hotel_rooms_hotel_id",
+	"idx_hotel_rooms_hotel_status",
+	"idx_staff_activities_staff_id",
+	"idx_staff_activities_entity_id",
 }
 
-// headVersion is the numeric part of the newest migration file.
-const headVersion int64 = 4
+const headVersion int64 = 7
 
-// droppedAfterVersionTwo is the 00001 index that 00002 replaces when it re-pins
-// sessions onto principals. Left behind, it would be a second index paying for
-// writes and serving nothing.
 var droppedAfterVersionTwo = []string{"idx_sessions_user_created"}
 
-// TestMigrationRoundTrip runs up -> reset -> up on a throwaway container.
-//
-// The first up proves the schema builds; the reset proves the Down section can
-// actually run (it once failed on a dollar-quoted function body and on dropping
-// a trigger after its table); the second up proves Down left nothing behind
-// that would collide, such as the touch_updated_at function.
 func TestMigrationRoundTrip(t *testing.T) {
 	p := testutil.ContainerDB(t)
 	db := stdlib.OpenDBFromPool(p)
@@ -92,8 +109,6 @@ func TestMigrationRoundTrip(t *testing.T) {
 	assertVersion(t, db, 0)
 	assertTables(t, db, false)
 
-	// The function lives outside the tables, so a Down that forgets to drop it
-	// makes this second up fail with "function already exists".
 	if err := goose.Up(db, "migrations"); err != nil {
 		t.Fatalf("second up: %v", err)
 	}
@@ -101,8 +116,6 @@ func TestMigrationRoundTrip(t *testing.T) {
 	assertTables(t, db, true)
 }
 
-// TestSchemaGuards covers the invariants the application relies on but cannot
-// enforce from Go alone.
 func TestSchemaGuards(t *testing.T) {
 	p := testutil.ContainerDB(t)
 	db := stdlib.OpenDBFromPool(p)
@@ -251,8 +264,6 @@ func assertSchemaDetails(t *testing.T, db *sql.DB) {
 	}
 }
 
-// The mirror is the whole reason sessions can have one owner column, so the
-// trigger is load-bearing and asserted here rather than only in Go.
 func TestPrincipalsMirroring(t *testing.T) {
 	p := testutil.ContainerDB(t)
 	db := stdlib.OpenDBFromPool(p)
@@ -290,8 +301,6 @@ func TestPrincipalsMirroring(t *testing.T) {
 		})
 	}
 
-	// A hard delete of the owner must take the principal with it, which is what
-	// then cascades the sessions.
 	if _, err := db.Exec(
 		"DELETE FROM users WHERE id = $1",
 		userID,
@@ -306,9 +315,6 @@ func TestPrincipalsMirroring(t *testing.T) {
 		0,
 	)
 
-	// The trigger is on the table, not on the application, so a row written by
-	// hand is mirrored the same way. That is what makes a psql INSERT or a future
-	// data import safe.
 	sqlUser := insertUser(t, db)
 	assertCount(
 		t,
@@ -318,7 +324,6 @@ func TestPrincipalsMirroring(t *testing.T) {
 		1,
 	)
 
-	// An id in neither table cannot own a session.
 	if _, err := db.Exec(
 		`INSERT INTO sessions (principal_id, token_hash, ip, expires_at)
 		 VALUES (uuidv7(), 'tok-stranger', '127.0.0.1', now() + interval '1 hour')`,
@@ -326,7 +331,6 @@ func TestPrincipalsMirroring(t *testing.T) {
 		t.Error("a session was created for a stranger principal")
 	}
 
-	// kind cannot be anything else.
 	if _, err := db.Exec(
 		"INSERT INTO principals (id, kind) VALUES (uuidv7(), 'robot')",
 	); err == nil {
