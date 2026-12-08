@@ -101,6 +101,30 @@ func (stubMeService) GetUserSessionsPurge(
 	return nil, nil
 }
 
+func (stubMeService) GetUserAccount(
+	context.Context,
+	uuid.UUID,
+) (domain.AccountSafe, error) {
+	return domain.AccountSafe{}, nil
+}
+
+func (stubMeService) GetUserTopUp(
+	context.Context,
+	uuid.UUID,
+	uuid.UUID,
+) (domain.TopUp, error) {
+	return domain.TopUp{}, nil
+}
+
+func (stubMeService) GetTopUpsByUserID(
+	context.Context,
+	uuid.UUID,
+	uint64,
+	uint64,
+) ([]domain.TopUp, error) {
+	return nil, nil
+}
+
 type stubStaffAuthService struct{}
 
 func (stubStaffAuthService) StaffLogin(

@@ -84,6 +84,13 @@ func (s *UserService) GetUsers(
 	return s.r.GetUsers(ctx, offset, limit)
 }
 
+func (s *UserService) GetUserAccount(
+	ctx context.Context,
+	userID uuid.UUID,
+) (domain.AccountSafe, error) {
+	return s.r.GetUserAccount(ctx, userID)
+}
+
 func (s *UserService) GetAccountBalanceByUserID(
 	ctx context.Context,
 	id uuid.UUID,
@@ -96,6 +103,13 @@ func (s *UserService) GetAccounts(
 	offset, limit uint64,
 ) ([]domain.Account, error) {
 	return s.r.GetAccounts(ctx, offset, limit)
+}
+
+func (s *UserService) GetUserTopUp(
+	ctx context.Context,
+	id, userID uuid.UUID,
+) (domain.TopUp, error) {
+	return s.r.GetUserTopUp(ctx, id, userID)
 }
 
 func (s *UserService) GetTopUp(

@@ -29,6 +29,15 @@ type MeService interface {
 		uint64,
 		uint64,
 	) ([]domain.SessionList, error)
+
+	GetUserAccount(context.Context, uuid.UUID) (domain.AccountSafe, error)
+	GetUserTopUp(context.Context, uuid.UUID, uuid.UUID) (domain.TopUp, error)
+	GetTopUpsByUserID(
+		context.Context,
+		uuid.UUID,
+		uint64,
+		uint64,
+	) ([]domain.TopUp, error)
 }
 
 func RegisterMeHandler(
@@ -50,6 +59,13 @@ func RegisterMeHandler(
 
 		r.Route("/sessions", func(r chi.Router) {
 			r.Get("/", getSessions(s))
+		})
+
+		r.Get("/account", getMeAccount(s))
+
+		r.Route("/top-ups", func(r chi.Router) {
+			r.Get("/", listMeTopUps(s))
+			r.Get("/{id}", getMeTopUpByID(s))
 		})
 	})
 }
@@ -258,5 +274,81 @@ func getSessions(s MeService) http.HandlerFunc {
 		}
 
 		writeJSON(w, r, sess)
+	}
+}
+
+func getMeAccount(s MeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uID, ok := claimsOf(r)
+		if !ok {
+			writeError(w, r, newError(Internal, "internal", internalMessage))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		acc, err := s.GetUserAccount(ctx, uID)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+
+		writeJSON(w, r, acc)
+	}
+}
+
+func listMeTopUps(s MeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uID, ok := claimsOf(r)
+		if !ok {
+			writeError(w, r, newError(Internal, "internal", internalMessage))
+			return
+		}
+
+		offset, limit, fields := parsePage(r.URL.Query())
+		if len(fields) > 0 {
+			writeError(w, r, invalidFields(fields...))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		tps, err := s.GetTopUpsByUserID(ctx, uID, offset, limit)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+
+		if tps == nil {
+			tps = []domain.TopUp{}
+		}
+
+		writeJSON(w, r, tps)
+	}
+}
+
+func getMeTopUpByID(s MeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uID, ok := claimsOf(r)
+		if !ok {
+			writeError(w, r, newError(Internal, "internal", internalMessage))
+			return
+		}
+
+		id, fe := parseURLUUID(r, "id", "id пополнения должен быть UUID.")
+		if fe != nil {
+			writeError(w, r, invalidFields(*fe))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		tp, err := s.GetUserTopUp(ctx, id, uID)
+		if err != nil {
+			writeError(w, r, err)
+			return
+		}
+
+		writeJSON(w, r, tp)
 	}
 }

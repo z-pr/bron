@@ -78,6 +78,13 @@ func (f *fakeUser) GetUsers(
 	return nil, nil
 }
 
+func (f *fakeUser) GetUserAccount(
+	context.Context, uuid.UUID,
+) (domain.AccountSafe, error) {
+	f.calls = append(f.calls, "GetUserAccount")
+	return domain.AccountSafe{}, nil
+}
+
 func (f *fakeUser) GetAccountBalanceByUserID(
 	context.Context, uuid.UUID,
 ) (float64, error) {
@@ -90,6 +97,13 @@ func (f *fakeUser) GetAccounts(
 ) ([]domain.Account, error) {
 	f.calls = append(f.calls, "GetAccounts")
 	return nil, nil
+}
+
+func (f *fakeUser) GetUserTopUp(
+	context.Context, uuid.UUID, uuid.UUID,
+) (domain.TopUp, error) {
+	f.calls = append(f.calls, "GetUserTopUp")
+	return domain.TopUp{}, nil
 }
 
 func (f *fakeUser) GetTopUp(context.Context, uuid.UUID) (domain.TopUp, error) {

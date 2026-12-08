@@ -42,9 +42,11 @@ type UserRepository interface {
 	UpdatePasswordAndRevokeSessions(context.Context, uuid.UUID, string) error
 	DeleteUserPurge(context.Context, uuid.UUID) error
 
+	GetUserAccount(context.Context, uuid.UUID) (domain.AccountSafe, error)
 	GetAccountBalanceByUserID(context.Context, uuid.UUID) (float64, error)
 	GetAccounts(context.Context, uint64, uint64) ([]domain.Account, error)
 	GetTopUp(context.Context, uuid.UUID) (domain.TopUp, error)
+	GetUserTopUp(context.Context, uuid.UUID, uuid.UUID) (domain.TopUp, error)
 	GetTopUpsByUserID(
 		context.Context,
 		uuid.UUID,

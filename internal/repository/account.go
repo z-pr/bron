@@ -40,6 +40,25 @@ func (r *UserRepository) TopUpAccountBalanceByUserID(
 	return tx.Commit(ctx)
 }
 
+func (r *UserRepository) GetUserAccount(
+	ctx context.Context,
+	userID uuid.UUID,
+) (domain.AccountSafe, error) {
+	const query = `SELECT a.id, a.balance
+		FROM accounts AS a
+		JOIN users AS u ON a.user_id = u.id
+		WHERE a.user_id = $1 AND u.purge_at IS NULL`
+
+	var acc domain.AccountSafe
+
+	err := r.p.QueryRow(ctx, query, userID).Scan(&acc.ID, &acc.Balance)
+	if err != nil {
+		return domain.AccountSafe{}, mapErr(err, ErrAccountNotFound)
+	}
+
+	return acc, nil
+}
+
 func (r *UserRepository) GetAccountBalanceByUserID(
 	ctx context.Context,
 	id uuid.UUID,
@@ -86,6 +105,31 @@ func (r *UserRepository) GetAccounts(
 	}
 
 	return accs, nil
+}
+
+func (r *UserRepository) GetUserTopUp(
+	ctx context.Context,
+	id, userID uuid.UUID,
+) (domain.TopUp, error) {
+	const query = `SELECT t.id, t.account_id, t.amount, t.created_at
+		FROM top_ups AS t
+		JOIN accounts AS a ON t.account_id = a.id
+		JOIN users AS u ON a.user_id = u.id
+		WHERE t.id = $1 AND a.user_id = $2 AND u.purge_at IS NULL`
+
+	var tp domain.TopUp
+
+	err := r.p.QueryRow(ctx, query, id, userID).Scan(
+		&tp.ID,
+		&tp.AccountID,
+		&tp.Amount,
+		&tp.CreatedAt,
+	)
+	if err != nil {
+		return domain.TopUp{}, mapErr(err, ErrTopUpNotFound)
+	}
+
+	return tp, nil
 }
 
 func (r *UserRepository) GetTopUp(
