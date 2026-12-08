@@ -10,7 +10,6 @@ admin_access: jsonpath "$.access_token"
 POST {{STAFF_URL}}
 Authorization: Bearer {{admin_access}}
 {
-  "login": "manager1",
   "first_name": "Ivan"
 }
 HTTP 200
@@ -21,24 +20,15 @@ secret: jsonpath "$.secret"
 jsonpath "$.link_id" isString
 jsonpath "$.secret" isString
 
-POST {{STAFF_URL}}
-Authorization: Bearer {{admin_access}}
-{
-  "login": "manager1",
-  "first_name": "Ivan"
-}
-HTTP 409
-[Asserts]
-jsonpath "$.error.code" == "login_taken"
-
-GET {{STAFF_URL}}?login=manager1
+GET {{STAFF_URL}}?status=pending
 Authorization: Bearer {{admin_access}}
 HTTP 200
 [Captures]
-mgr_id: jsonpath "$.id"
+mgr_id: jsonpath "$[0].id"
 [Asserts]
-jsonpath "$.login" == "manager1"
-jsonpath "$.status" == "pending"
+jsonpath "$" count == 1
+jsonpath "$[0].login" == null
+jsonpath "$[0].status" == "pending"
 
 GET {{STAFF_URL}}/{{mgr_id}}
 Authorization: Bearer {{admin_access}}
@@ -46,11 +36,11 @@ HTTP 200
 [Asserts]
 jsonpath "$.id" == "{{mgr_id}}"
 
-GET {{STAFF_URL}}?status=pending
+GET {{STAFF_URL}}/{{ADMIN_LOGIN}}
 Authorization: Bearer {{admin_access}}
-HTTP 200
+HTTP 404
 [Asserts]
-jsonpath "$" count >= 1
+jsonpath "$.error.code" == "staff_not_found"
 
 GET {{STAFF_URL}}/activation-links/{{mgr_id}}
 Authorization: Bearer {{admin_access}}
@@ -138,6 +128,13 @@ HTTP 200
 [Captures]
 mgr_access: jsonpath "$.access_token"
 
+GET {{STAFF_URL}}/manager1
+Authorization: Bearer {{admin_access}}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == "{{mgr_id}}"
+jsonpath "$.login" == "manager1"
+
 POST {{STAFF_URL}}/activation-links/activate/{{link_id_2}}?secret={{secret_2}}
 {
   "login": "manager1",
@@ -145,7 +142,7 @@ POST {{STAFF_URL}}/activation-links/activate/{{link_id_2}}?secret={{secret_2}}
 }
 HTTP 409
 [Asserts]
-jsonpath "$.error.code" == "staff_not_pending"
+jsonpath "$.error.code" == "activation_link_unavailable"
 
 GET {{STAFF_URL}}
 Authorization: Bearer {{mgr_access}}

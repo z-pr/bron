@@ -32,6 +32,7 @@ type StaffService interface {
 		domain.StaffCreate,
 	) (domain.ActivationLinkCreated, error)
 
+	GetStaffMe(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByID(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByLogin(context.Context, string) (domain.StaffSafe, error)
 	GetStaff(
@@ -86,7 +87,6 @@ type staffLoginRequest struct {
 }
 
 type staffCreateRequest struct {
-	Login     string  `json:"login"`
 	FirstName string  `json:"first_name"`
 	LastName  *string `json:"last_name"`
 }
@@ -160,7 +160,7 @@ func RegisterStaffHandler(
 
 		r.Post("/", createStaff(staff))
 		r.Get("/", listStaff(staff))
-		r.Get("/{id}", getStaffByID(staff))
+		r.Get("/{unq}", getStaffByUnq(staff))
 		r.Post("/{id}/block", blockStaff(staff))
 		r.Post("/{id}/unblock", unblockStaff(staff))
 	})
@@ -263,7 +263,7 @@ func getStaffMe(s StaffService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		st, err := s.GetStaffByID(ctx, uID)
+		st, err := s.GetStaffMe(ctx, uID)
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -541,11 +541,6 @@ func createStaff(s StaffService) http.HandlerFunc {
 
 		var fields []FieldError
 
-		login, fe := validLogin(req.Login)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
 		firstName, fe := validNameField("first_name", req.FirstName)
 		if fe != nil {
 			fields = append(fields, *fe)
@@ -569,7 +564,6 @@ func createStaff(s StaffService) http.HandlerFunc {
 		ctx, cancel := callContext(r)
 		defer cancel()
 		created, err := s.CreateStaff(ctx, domain.StaffCreate{
-			Login:     login,
 			FirstName: firstName,
 			LastName:  lastName,
 		})
@@ -585,34 +579,6 @@ func createStaff(s StaffService) http.HandlerFunc {
 func listStaff(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-
-		if raw := first(q, "login"); raw != "" {
-			if first(q, "limit") != "" || first(q, "offset") != "" ||
-				first(q, "status") != "" {
-				writeError(w, r, invalidFields(FieldError{
-					"login", "conflicting_params",
-					"Параметр login не сочетается с limit, offset и status.",
-				}))
-				return
-			}
-
-			login, fe := validLogin(raw)
-			if fe != nil {
-				writeError(w, r, invalidFields(*fe))
-				return
-			}
-
-			ctx, cancel := callContext(r)
-			defer cancel()
-			st, err := s.GetStaffByLogin(ctx, login)
-			if err != nil {
-				writeError(w, r, err)
-				return
-			}
-
-			writeJSON(w, r, st)
-			return
-		}
 
 		offset, limit, fields := parsePage(q)
 		kinds, kindFields := parseStaffKinds(q)
@@ -658,17 +624,37 @@ func parseStaffKinds(q map[string][]string) ([]domain.StaffKind, []FieldError) {
 	return kinds, nil
 }
 
-func getStaffByID(s StaffService) http.HandlerFunc {
+func getStaffByUnq(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id сотрудника должен быть UUID.")
+		raw := strings.TrimSpace(chi.URLParam(r, "unq"))
+
+		if id, err := parseID(raw); err == nil {
+			ctx, cancel := callContext(r)
+			defer cancel()
+			st, err := s.GetStaffByID(ctx, id)
+			if err != nil {
+				writeError(w, r, err)
+				return
+			}
+
+			writeJSON(w, r, st)
+			return
+		}
+
+		login, fe := validLogin(raw)
 		if fe != nil {
-			writeError(w, r, invalidFields(*fe))
+			writeError(
+				w,
+				r,
+				invalidFields(*fieldInvalid("unq", "invalid_format",
+					"Параметр unq должен быть UUID или корректным логином.")),
+			)
 			return
 		}
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		st, err := s.GetStaffByID(ctx, id)
+		st, err := s.GetStaffByLogin(ctx, login)
 		if err != nil {
 			writeError(w, r, err)
 			return
