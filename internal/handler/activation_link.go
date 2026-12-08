@@ -74,7 +74,7 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var fields []FieldError
 
-		id, fe := parseURLUUID(r, "id", "id ссылки активации должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgActivationLinkIDUUID)
 		if fe != nil {
 			fields = append(fields, *fe)
 		}
@@ -83,7 +83,7 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 		if secret == "" {
 			fields = append(
 				fields,
-				*fieldRequired("secret", "Укажите секрет ссылки активации."),
+				*fieldRequired("secret", "Укажите секрет ссылки активации"),
 			)
 		}
 
@@ -120,7 +120,7 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 
 func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		staffID, fe := parseURLUUID(r, "staff_id", "staff_id должен быть UUID.")
+		staffID, fe := parseURLUUID(r, "staff_id", msgStaffIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -131,8 +131,8 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 		if raw := first(q, "id"); raw != "" {
 			if first(q, "limit") != "" || first(q, "offset") != "" || first(q, "status") != "" {
 				writeError(w, r, invalidFields(FieldError{
-					"id", "conflicting_params",
-					"Параметр id не сочетается с limit, offset и status.",
+					"id", codeConflictingParams,
+					"Параметр id не сочетается с limit, offset и status",
 				}))
 				return
 			}
@@ -140,8 +140,8 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 			id, err := parseID(raw)
 			if err != nil {
 				writeError(w, r, invalidFields(FieldError{
-					"id", "invalid_uuid",
-					"id ссылки активации должен быть UUID.",
+					"id", codeInvalidUUID,
+					msgActivationLinkIDUUID,
 				}))
 				return
 			}
@@ -198,8 +198,8 @@ func parseActivationLinkStatuses(
 			domain.ActivationLinkRevoked:
 			statuses = append(statuses, st)
 		default:
-			return nil, []FieldError{*fieldInvalid("status", "invalid_value",
-				"Допустимые статусы ссылки: pending, activated, revoked.")}
+			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
+				"Допустимые статусы ссылки: pending, activated, revoked")}
 		}
 	}
 
@@ -208,7 +208,7 @@ func parseActivationLinkStatuses(
 
 func createActivationLink(s ActivationLinkService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		staffID, fe := parseURLUUID(r, "staff_id", "staff_id должен быть UUID.")
+		staffID, fe := parseURLUUID(r, "staff_id", msgStaffIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -228,7 +228,7 @@ func createActivationLink(s ActivationLinkService) http.HandlerFunc {
 
 func revokeStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		staffID, fe := parseURLUUID(r, "staff_id", "staff_id должен быть UUID.")
+		staffID, fe := parseURLUUID(r, "staff_id", msgStaffIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -249,12 +249,12 @@ func revokeStaffActivationLink(s ActivationLinkService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var fields []FieldError
 
-		staffID, fe := parseURLUUID(r, "staff_id", "staff_id должен быть UUID.")
+		staffID, fe := parseURLUUID(r, "staff_id", msgStaffIDUUID)
 		if fe != nil {
 			fields = append(fields, *fe)
 		}
 
-		id, fe := parseURLUUID(r, "id", "id ссылки активации должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgActivationLinkIDUUID)
 		if fe != nil {
 			fields = append(fields, *fe)
 		}

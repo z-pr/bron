@@ -49,8 +49,8 @@ func listStaffActivities(s StaffActivityService) http.HandlerFunc {
 		if raw := strings.TrimSpace(first(q, "staff_id")); raw != "" {
 			id, err := parseID(raw)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("staff_id", "invalid_uuid",
-					"staff_id должен быть UUID."))
+				fields = append(fields, *fieldInvalid("staff_id", codeInvalidUUID,
+					msgStaffIDUUID))
 			} else {
 				staffID = domain.Some(id)
 			}
@@ -65,8 +65,8 @@ func listStaffActivities(s StaffActivityService) http.HandlerFunc {
 				domain.EntityHotelRoom:
 				entityType = domain.Some(et)
 			default:
-				fields = append(fields, *fieldInvalid("entity_type", "invalid_value",
-					"Допустимые типы сущности: hotel, hotel_contact, hotel_room_class, hotel_room."))
+				fields = append(fields, *fieldInvalid("entity_type", codeInvalidValue,
+					"Допустимые типы сущности: hotel, hotel_contact, hotel_room_class, hotel_room"))
 			}
 		}
 
@@ -74,8 +74,8 @@ func listStaffActivities(s StaffActivityService) http.HandlerFunc {
 		if raw := strings.TrimSpace(first(q, "entity_id")); raw != "" {
 			id, err := parseID(raw)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("entity_id", "invalid_uuid",
-					"entity_id должен быть UUID."))
+				fields = append(fields, *fieldInvalid("entity_id", codeInvalidUUID,
+					"entity_id должен быть UUID"))
 			} else {
 				entityID = domain.Some(id)
 			}
@@ -124,8 +124,8 @@ func parseStaffActivityActions(
 			domain.ActivityStatusChange:
 			actions = append(actions, a)
 		default:
-			return nil, []FieldError{*fieldInvalid("action", "invalid_value",
-				"Допустимые действия: create, update, delete, status_change.")}
+			return nil, []FieldError{*fieldInvalid("action", codeInvalidValue,
+				"Допустимые действия: create, update, delete, status_change")}
 		}
 	}
 
@@ -134,7 +134,7 @@ func parseStaffActivityActions(
 
 func getStaffActivityByID(s StaffActivityService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id записи активности должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", "id записи активности должен быть UUID")
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return

@@ -82,7 +82,7 @@ Content-Type: application/json
 HTTP 401
 [Asserts]
 jsonpath "$.error.code" == "invalid_credentials"
-jsonpath "$.error.message" == "Неверная почта, телефон или пароль."
+jsonpath "$.error.message" == "Неверная почта, телефон или пароль"
 body not contains "no rows"
 
 
@@ -96,7 +96,7 @@ Content-Type: application/json
 HTTP 401
 [Asserts]
 jsonpath "$.error.code" == "invalid_credentials"
-jsonpath "$.error.message" == "Неверная почта, телефон или пароль."
+jsonpath "$.error.message" == "Неверная почта, телефон или пароль"
 body not contains "not found"
 
 
@@ -110,7 +110,7 @@ Content-Type: application/json
 HTTP 401
 [Asserts]
 jsonpath "$.error.code" == "invalid_credentials"
-jsonpath "$.error.message" == "Неверная почта, телефон или пароль."
+jsonpath "$.error.message" == "Неверная почта, телефон или пароль"
 
 
 # --- request validation -------------------------------------------------------

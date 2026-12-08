@@ -111,7 +111,7 @@ func TestTranslate(t *testing.T) {
 }
 
 func TestTranslateKeepsExistingAppError(t *testing.T) {
-	orig := invalidFields(FieldError{"email", "required", "Укажите почту."})
+	orig := invalidFields(FieldError{"email", "required", "Укажите почту"})
 	got := translate(wrapDeep(orig))
 
 	if got != orig {
@@ -143,6 +143,9 @@ func TestMessagesAreRussianAndClean(t *testing.T) {
 		if !strings.ContainsAny(e.Message, "абвгдежзийклмнопрстуфхцчшщъыьэюя") {
 			t.Errorf("message is not Russian: %q (from %v)", e.Message, in)
 		}
+		if strings.HasSuffix(e.Message, ".") {
+			t.Errorf("message has trailing dot: %q (from %v)", e.Message, in)
+		}
 		for _, leak := range []string{"SQLSTATE", "ERROR:", "no rows", "constraint", "boom", "pq:", "pgx"} {
 			if strings.Contains(e.Message, leak) {
 				t.Errorf("message leaks internals %q: %q", leak, e.Message)
@@ -164,7 +167,7 @@ func TestMaskLoginFailureIsIndistinguishable(t *testing.T) {
 		t.Fatalf("kind = %v, want Unauthenticated", unknown.Kind)
 	}
 
-	bad := invalidFields(FieldError{"unq", "required", "Укажите почту."})
+	bad := invalidFields(FieldError{"unq", "required", "Укажите почту"})
 	if got := maskLoginFailure(bad); !errors.Is(got, bad) {
 		t.Fatalf("validation error was masked: %v", got)
 	}

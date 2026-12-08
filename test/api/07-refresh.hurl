@@ -38,7 +38,7 @@ Content-Type: application/json
 HTTP 401
 [Asserts]
 jsonpath "$.error.code" == "invalid_refresh_token"
-jsonpath "$.error.message" == "Сеанс истёк или уже завершён. Войдите заново."
+jsonpath "$.error.message" == "Сеанс истёк или уже завершён. Войдите заново"
 
 
 # Unknown members are rejected here too.

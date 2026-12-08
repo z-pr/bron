@@ -90,7 +90,7 @@ func getMe(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -110,7 +110,7 @@ func updateMe(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -121,8 +121,8 @@ func updateMe(s MeService) http.HandlerFunc {
 
 		if !uu.Email.Valid && !uu.Phone.Valid && !uu.Name.Valid {
 			writeError(w, r, invalidFields(FieldError{
-				"body", "empty_update",
-				"Укажите хотя бы одно поле: name, email или phone_number.",
+				"body", codeEmptyUpdate,
+				"Укажите хотя бы одно поле: name, email или phone_number",
 			}))
 			return
 		}
@@ -173,7 +173,7 @@ func deleteMe(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -192,7 +192,7 @@ func updatePassword(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -221,7 +221,7 @@ func getSessions(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -230,8 +230,8 @@ func getSessions(s MeService) http.HandlerFunc {
 		if raw := first(q, "id"); raw != "" {
 			if first(q, "limit") != "" || first(q, "offset") != "" {
 				writeError(w, r, invalidFields(FieldError{
-					"id", "conflicting_params",
-					"Параметр id не сочетается с limit и offset.",
+					"id", codeConflictingParams,
+					msgIDConflictsPage,
 				}))
 				return
 			}
@@ -239,8 +239,8 @@ func getSessions(s MeService) http.HandlerFunc {
 			id, err := uuid.Parse(raw)
 			if err != nil {
 				writeError(w, r, invalidFields(FieldError{
-					"id", "invalid_uuid",
-					"id сеанса должен быть UUID.",
+					"id", codeInvalidUUID,
+					msgSessionIDUUID,
 				}))
 				return
 			}
@@ -283,7 +283,7 @@ func getMeAccount(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -303,7 +303,7 @@ func listMeTopUps(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -333,11 +333,11 @@ func getMeTopUpByID(s MeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		id, fe := parseURLUUID(r, "id", "id пополнения должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgTopUpIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return

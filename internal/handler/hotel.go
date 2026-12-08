@@ -169,7 +169,7 @@ func validTextField(
 	case v == "":
 		return "", fieldRequired(field, reqMsg)
 	case len([]rune(v)) > maxLen:
-		return "", fieldInvalid(field, "too_long", longMsg)
+		return "", fieldInvalid(field, codeTooLong, longMsg)
 	}
 
 	return v, nil
@@ -188,7 +188,7 @@ func createHotel(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -201,8 +201,8 @@ func createHotel(s HotelService) http.HandlerFunc {
 
 		name, fe := validTextField(
 			"name", req.Name, 120,
-			"Укажите название отеля.",
-			"Название отеля не должно превышать 120 символов.",
+			msgHotelNameRequired,
+			msgHotelNameTooLong,
 		)
 		if fe != nil {
 			fields = append(fields, *fe)
@@ -210,8 +210,8 @@ func createHotel(s HotelService) http.HandlerFunc {
 
 		country, fe := validTextField(
 			"country", req.Country, 100,
-			"Укажите страну.",
-			"Название страны не должно превышать 100 символов.",
+			msgHotelCountryRequired,
+			msgHotelCountryTooLong,
 		)
 		if fe != nil {
 			fields = append(fields, *fe)
@@ -219,8 +219,8 @@ func createHotel(s HotelService) http.HandlerFunc {
 
 		city, fe := validTextField(
 			"city", req.City, 100,
-			"Укажите город.",
-			"Название города не должно превышать 100 символов.",
+			msgHotelCityRequired,
+			msgHotelCityTooLong,
 		)
 		if fe != nil {
 			fields = append(fields, *fe)
@@ -228,8 +228,8 @@ func createHotel(s HotelService) http.HandlerFunc {
 
 		address, fe := validTextField(
 			"address", req.Address, 250,
-			"Укажите адрес.",
-			"Адрес не должен превышать 250 символов.",
+			msgHotelAddressRequired,
+			msgHotelAddressTooLong,
 		)
 		if fe != nil {
 			fields = append(fields, *fe)
@@ -261,11 +261,11 @@ func updateHotel(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -279,8 +279,8 @@ func updateHotel(s HotelService) http.HandlerFunc {
 		if !req.Name.Valid && !req.Country.Valid && !req.City.Valid &&
 			!req.Address.Valid {
 			writeError(w, r, invalidFields(FieldError{
-				"body", "empty_update",
-				"Укажите хотя бы одно поле: name, country, city или address.",
+				"body", codeEmptyUpdate,
+				"Укажите хотя бы одно поле: name, country, city или address",
 			}))
 			return
 		}
@@ -290,8 +290,8 @@ func updateHotel(s HotelService) http.HandlerFunc {
 		if req.Name.Valid {
 			v, fe := validTextField(
 				"name", req.Name.Val, 120,
-				"Укажите название отеля.",
-				"Название отеля не должно превышать 120 символов.",
+				msgHotelNameRequired,
+				msgHotelNameTooLong,
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
@@ -303,8 +303,8 @@ func updateHotel(s HotelService) http.HandlerFunc {
 		if req.Country.Valid {
 			v, fe := validTextField(
 				"country", req.Country.Val, 100,
-				"Укажите страну.",
-				"Название страны не должно превышать 100 символов.",
+				msgHotelCountryRequired,
+				msgHotelCountryTooLong,
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
@@ -316,8 +316,8 @@ func updateHotel(s HotelService) http.HandlerFunc {
 		if req.City.Valid {
 			v, fe := validTextField(
 				"city", req.City.Val, 100,
-				"Укажите город.",
-				"Название города не должно превышать 100 символов.",
+				msgHotelCityRequired,
+				msgHotelCityTooLong,
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
@@ -329,8 +329,8 @@ func updateHotel(s HotelService) http.HandlerFunc {
 		if req.Address.Valid {
 			v, fe := validTextField(
 				"address", req.Address.Val, 250,
-				"Укажите адрес.",
-				"Адрес не должен превышать 250 символов.",
+				msgHotelAddressRequired,
+				msgHotelAddressTooLong,
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
@@ -357,7 +357,7 @@ func updateHotel(s HotelService) http.HandlerFunc {
 
 func getHotelByID(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -450,8 +450,8 @@ func parseHotelStatuses(
 		case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
 			statuses = append(statuses, st)
 		default:
-			return nil, []FieldError{*fieldInvalid("status", "invalid_value",
-				"Допустимые статусы отеля: active, unavailable, archived.")}
+			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
+				msgHotelStatusInvalid)}
 		}
 	}
 
@@ -462,11 +462,11 @@ func setHotelStatus(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -483,8 +483,8 @@ func setHotelStatus(s HotelService) http.HandlerFunc {
 			writeError(
 				w,
 				r,
-				invalidFields(*fieldInvalid("status", "invalid_value",
-					"Допустимые статусы отеля: active, unavailable, archived.")),
+				invalidFields(*fieldInvalid("status", codeInvalidValue,
+					msgHotelStatusInvalid)),
 			)
 			return
 		}
@@ -509,11 +509,11 @@ func createHotelContact(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -544,8 +544,8 @@ func createHotelContact(s HotelService) http.HandlerFunc {
 		case domain.HotelContactWebURL:
 			v, fe := validTextField(
 				"value", req.Value, 254,
-				"Укажите ссылку.",
-				"Ссылка не должна превышать 254 символа.",
+				"Укажите ссылку",
+				"Ссылка не должна превышать 254 символа",
 			)
 			if fe != nil {
 				writeError(w, r, invalidFields(*fe))
@@ -556,8 +556,8 @@ func createHotelContact(s HotelService) http.HandlerFunc {
 				writeError(
 					w,
 					r,
-					invalidFields(*fieldInvalid("value", "invalid_format",
-						"Ссылка должна начинаться с http:// или https://.")),
+					invalidFields(*fieldInvalid("value", codeInvalidFormat,
+						"Ссылка должна начинаться с http:// или https://")),
 				)
 				return
 			}
@@ -566,8 +566,8 @@ func createHotelContact(s HotelService) http.HandlerFunc {
 			writeError(
 				w,
 				r,
-				invalidFields(*fieldInvalid("kind", "invalid_value",
-					"Допустимые типы контакта: phone, email, weburl.")),
+				invalidFields(*fieldInvalid("kind", codeInvalidValue,
+					"Допустимые типы контакта: phone, email, weburl")),
 			)
 			return
 		}
@@ -590,7 +590,7 @@ func createHotelContact(s HotelService) http.HandlerFunc {
 
 func listHotelContacts(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -624,18 +624,18 @@ func deleteHotelContact(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
 		var fields []FieldError
 
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			fields = append(fields, *fe)
 		}
 
-		id, fe := parseURLUUID(r, "id", "id контакта должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", "id контакта должен быть UUID")
 		if fe != nil {
 			fields = append(fields, *fe)
 		}
@@ -660,11 +660,11 @@ func createRoomClass(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -677,8 +677,8 @@ func createRoomClass(s HotelService) http.HandlerFunc {
 
 		name, fe := validTextField(
 			"name", req.Name, 50,
-			"Укажите название класса номера.",
-			"Название класса номера не должно превышать 50 символов.",
+			"Укажите название класса номера",
+			"Название класса номера не должно превышать 50 символов",
 		)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
@@ -699,7 +699,7 @@ func createRoomClass(s HotelService) http.HandlerFunc {
 
 func listRoomClasses(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -733,18 +733,18 @@ func deleteRoomClass(s HotelService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actorID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
 		var fields []FieldError
 
-		hotelID, fe := parseURLUUID(r, "hotel_id", "hotel_id должен быть UUID.")
+		hotelID, fe := parseURLUUID(r, "hotel_id", msgHotelIDUUID)
 		if fe != nil {
 			fields = append(fields, *fe)
 		}
 
-		id, fe := parseURLUUID(r, "id", "id класса номера должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", "id класса номера должен быть UUID")
 		if fe != nil {
 			fields = append(fields, *fe)
 		}

@@ -37,8 +37,6 @@ const (
 	loginMax      = 50
 )
 
-const emailExample = "Некорректный адрес электронной почты, пример: name@example.com."
-
 func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	defer r.Body.Close()
 
@@ -52,7 +50,7 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	}
 
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		writeError(w, r, newError(TooLarge, "too_large",
+		writeError(w, r, newError(TooLarge, codeTooLarge,
 			"Слишком большой запрос"))
 		return false
 	}
@@ -64,7 +62,7 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 			"invalid_field",
 			"Поле «" + fieldOf(
 				se,
-			) + "» заполнено неверно либо не поддерживается.",
+			) + "» заполнено неверно либо не поддерживается",
 		}))
 		return false
 	}
@@ -72,12 +70,12 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	if _, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
 		writeError(w, r, invalidFields(FieldError{
 			"body", "malformed_json",
-			"Тело запроса пустое или не является корректным JSON.",
+			"Тело запроса пустое или не является корректным JSON",
 		}))
 		return false
 	}
 
-	writeError(w, r, newError(Internal, "internal", internalMessage))
+	writeError(w, r, errInternal)
 	return false
 }
 
@@ -93,15 +91,15 @@ func validEmail(field, raw string) (string, *FieldError) {
 
 	switch {
 	case v == "":
-		return "", fieldRequired(field, "Укажите адрес электронной почты.")
+		return "", fieldRequired(field, "Укажите адрес электронной почты")
 	case len(v) > emailMax:
-		return "", fieldInvalid(field, "too_long",
-			"Адрес почты не должен превышать 254 символа.")
+		return "", fieldInvalid(field, codeTooLong,
+			"Адрес почты не должен превышать 254 символа")
 	}
 
 	parts := strings.Split(v, "@")
 	if len(parts) != 2 {
-		return "", fieldInvalid(field, "invalid_format", emailExample)
+		return "", fieldInvalid(field, codeInvalidFormat, msgEmailExample)
 	}
 
 	local, domain := parts[0], parts[1]
@@ -112,7 +110,7 @@ func validEmail(field, raw string) (string, *FieldError) {
 		strings.HasSuffix(domain, ".") ||
 		strings.Contains(domain, "..") ||
 		!strings.Contains(domain, ".") {
-		return "", fieldInvalid(field, "invalid_format", emailExample)
+		return "", fieldInvalid(field, codeInvalidFormat, msgEmailExample)
 	}
 
 	return v, nil
@@ -128,16 +126,16 @@ func validPhone(field, raw string) (string, *FieldError) {
 
 	switch {
 	case v == "":
-		return "", fieldRequired(field, "Укажите номер телефона.")
+		return "", fieldRequired(field, "Укажите номер телефона")
 	case len(v) != phoneDigits:
 		return "", fieldInvalid(
 			field,
-			"invalid_format",
-			"Номер телефона должен содержать 10 цифр без кода страны, например 9161234567.",
+			codeInvalidFormat,
+			"Номер телефона должен содержать 10 цифр без кода страны, например 9161234567",
 		)
 	case strings.ContainsFunc(v, func(r rune) bool { return r < '0' || r > '9' }):
 		return "", fieldInvalid(field, "not_digits",
-			"Номер телефона может содержать только цифры.")
+			"Номер телефона может содержать только цифры")
 	}
 
 	return v, nil
@@ -152,13 +150,13 @@ func validNameField(field, raw string) (string, *FieldError) {
 
 	switch {
 	case v == "":
-		return "", fieldRequired(field, "Укажите имя.")
+		return "", fieldRequired(field, "Укажите имя")
 	case len([]rune(v)) < nameMin:
-		return "", fieldInvalid(field, "too_short",
-			"Имя должно содержать не менее 2 символов.")
+		return "", fieldInvalid(field, codeTooShort,
+			"Имя должно содержать не менее 2 символов")
 	case len([]rune(v)) > nameMax:
-		return "", fieldInvalid(field, "too_long",
-			"Имя не должно превышать 30 символов.")
+		return "", fieldInvalid(field, codeTooLong,
+			"Имя не должно превышать 30 символов")
 	}
 
 	return v, nil
@@ -171,20 +169,20 @@ func validLogin(raw string) (string, *FieldError) {
 
 	switch {
 	case v == "":
-		return "", fieldRequired(field, "Укажите логин.")
+		return "", fieldRequired(field, "Укажите логин")
 	case len(v) < loginMin:
-		return "", fieldInvalid(field, "too_short",
-			"Логин должен содержать не менее 3 символов.")
+		return "", fieldInvalid(field, codeTooShort,
+			"Логин должен содержать не менее 3 символов")
 	case len(v) > loginMax:
-		return "", fieldInvalid(field, "too_long",
-			"Логин не должен превышать 50 символов.")
+		return "", fieldInvalid(field, codeTooLong,
+			"Логин не должен превышать 50 символов")
 	case strings.ContainsFunc(v, func(r rune) bool {
 		return (r < 'a' || r > 'z') &&
 			(r < '0' || r > '9') &&
 			r != '.' && r != '_' && r != '-'
 	}):
-		return "", fieldInvalid(field, "invalid_format",
-			"Логин может содержать только латинские буквы, цифры и символы . _ -.")
+		return "", fieldInvalid(field, codeInvalidFormat,
+			"Логин может содержать только латинские буквы, цифры и символы . _ -")
 	}
 
 	return v, nil
@@ -196,7 +194,7 @@ func parseURLUUID(
 ) (uuid.UUID, *FieldError) {
 	id, err := parseID(chi.URLParam(r, param))
 	if err != nil {
-		return uuid.Nil(), fieldInvalid(param, "invalid_uuid", message)
+		return uuid.Nil(), fieldInvalid(param, codeInvalidUUID, message)
 	}
 
 	return id, nil
@@ -205,19 +203,19 @@ func parseURLUUID(
 func validPassword(field, raw string) *FieldError {
 	switch n := len(raw); {
 	case n == 0:
-		return fieldRequired(field, "Укажите пароль.")
+		return fieldRequired(field, "Укажите пароль")
 	case n < passwordMin:
-		return fieldInvalid(field, "too_short",
-			"Пароль должен содержать не менее 8 символов.")
+		return fieldInvalid(field, codeTooShort,
+			"Пароль должен содержать не менее 8 символов")
 	case n > passwordMax:
-		return fieldInvalid(field, "too_long",
-			"Пароль не должен превышать 30 символов.")
+		return fieldInvalid(field, codeTooLong,
+			"Пароль не должен превышать 30 символов")
 	}
 	return nil
 }
 
 func fieldRequired(field, message string) *FieldError {
-	return &FieldError{Field: field, Code: "required", Message: message}
+	return &FieldError{Field: field, Code: codeRequired, Message: message}
 }
 
 func fieldInvalid(field, code, message string) *FieldError {
@@ -233,11 +231,11 @@ func parsePage(
 		n, err := strconv.ParseUint(raw, 10, 64)
 		switch {
 		case err != nil:
-			fields = append(fields, *fieldInvalid("limit", "invalid_number",
-				"limit должен быть целым числом больше нуля."))
+			fields = append(fields, *fieldInvalid("limit", codeInvalidNumber,
+				"limit должен быть целым числом больше нуля"))
 		case n == 0:
-			fields = append(fields, *fieldInvalid("limit", "too_small",
-				"limit должен быть больше нуля."))
+			fields = append(fields, *fieldInvalid("limit", codeTooSmall,
+				"limit должен быть больше нуля"))
 		case n > maxPageLimit:
 			limit = maxPageLimit
 		default:
@@ -249,11 +247,11 @@ func parsePage(
 		n, err := strconv.ParseUint(raw, 10, 64)
 		switch {
 		case err != nil:
-			fields = append(fields, *fieldInvalid("offset", "invalid_number",
-				"offset должен быть целым числом не меньше нуля."))
+			fields = append(fields, *fieldInvalid("offset", codeInvalidNumber,
+				"offset должен быть целым числом не меньше нуля"))
 		case n > maxPageOffset:
-			fields = append(fields, *fieldInvalid("offset", "too_large",
-				"Слишком большое значение offset."))
+			fields = append(fields, *fieldInvalid("offset", codeTooLarge,
+				"Слишком большое значение offset"))
 		default:
 			offset = n
 		}

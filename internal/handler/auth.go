@@ -87,13 +87,13 @@ func logout(s AuthService) http.HandlerFunc {
 		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
 		if refTok == "" {
 			writeError(w, r, invalidFields(*fieldRequired("Refresh-Token",
-				"Укажите заголовок Refresh-Token с токеном выхода.")))
+				msgRefreshTokenHeaderReq)))
 			return
 		}
 
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -166,7 +166,7 @@ func refresh(s AuthService) http.HandlerFunc {
 		token := strings.TrimSpace(req.Refresh)
 		if token == "" {
 			writeError(w, r, invalidFields(*fieldRequired("refresh_token",
-				"Укажите refresh_token.")))
+				msgRefreshTokenRequired)))
 			return
 		}
 
@@ -194,8 +194,7 @@ func login(s AuthService) http.HandlerFunc {
 		unq := strings.TrimSpace(req.Unq)
 		switch {
 		case unq == "":
-			fields = append(fields, *fieldRequired("unq",
-				"Укажите почту или номер телефона."))
+			fields = append(fields, *fieldRequired("unq", msgUnqRequired))
 		case strings.Contains(unq, "@"):
 			if normalized, fe := validEmail("unq", unq); fe != nil {
 				fields = append(fields, *fe)
@@ -245,8 +244,7 @@ func restore(s AuthService) http.HandlerFunc {
 		unq := strings.TrimSpace(req.Unq)
 		switch {
 		case unq == "":
-			fields = append(fields, *fieldRequired("unq",
-				"Укажите почту или номер телефона."))
+			fields = append(fields, *fieldRequired("unq", msgUnqRequired))
 		case strings.Contains(unq, "@"):
 			if normalized, fe := validEmail("unq", unq); fe != nil {
 				fields = append(fields, *fe)

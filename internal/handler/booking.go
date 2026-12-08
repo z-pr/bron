@@ -95,7 +95,7 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -108,20 +108,20 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 
 		roomID, err := parseID(strings.TrimSpace(req.RoomID))
 		if err != nil {
-			fields = append(fields, *fieldInvalid("room_id", "invalid_uuid",
-				"room_id должен быть UUID."))
+			fields = append(fields, *fieldInvalid("room_id", codeInvalidUUID,
+				msgRoomIDUUID))
 		}
 
 		checkIn, inErr := time.Parse(time.DateOnly, strings.TrimSpace(req.CheckIn))
 		if inErr != nil {
-			fields = append(fields, *fieldInvalid("check_in", "invalid_date",
-				"check_in должен быть датой в формате ГГГГ-ММ-ДД."))
+			fields = append(fields, *fieldInvalid("check_in", codeInvalidDate,
+				"check_in должен быть датой в формате ГГГГ-ММ-ДД"))
 		}
 
 		checkOut, outErr := time.Parse(time.DateOnly, strings.TrimSpace(req.CheckOut))
 		if outErr != nil {
-			fields = append(fields, *fieldInvalid("check_out", "invalid_date",
-				"check_out должен быть датой в формате ГГГГ-ММ-ДД."))
+			fields = append(fields, *fieldInvalid("check_out", codeInvalidDate,
+				"check_out должен быть датой в формате ГГГГ-ММ-ДД"))
 		}
 
 		if inErr == nil {
@@ -129,17 +129,17 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 			today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 			if checkIn.Before(today) {
 				fields = append(fields, *fieldInvalid("check_in", "date_in_past",
-					"Дата заезда не может быть в прошлом."))
+					"Дата заезда не может быть в прошлом"))
 			}
 			if outErr == nil && !checkOut.After(checkIn) {
 				fields = append(fields, *fieldInvalid("check_out", "invalid_range",
-					"Дата выезда должна быть позже даты заезда."))
+					msgCheckOutAfterCheckIn))
 			}
 		}
 
 		if req.Guests <= 0 {
-			fields = append(fields, *fieldInvalid("guests", "too_small",
-				"Количество гостей должно быть больше нуля."))
+			fields = append(fields, *fieldInvalid("guests", codeTooSmall,
+				"Количество гостей должно быть больше нуля"))
 		}
 
 		if len(fields) > 0 {
@@ -169,11 +169,11 @@ func cancelHotelBooking(s BookingService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		id, fe := parseURLUUID(r, "id", "id бронирования должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgBookingIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -194,7 +194,7 @@ func listUserBookings(s BookingService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -248,11 +248,11 @@ func getUserHotelBookingByID(s BookingService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		id, fe := parseURLUUID(r, "id", "id бронирования должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgBookingIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -272,7 +272,7 @@ func getUserHotelBookingByID(s BookingService) http.HandlerFunc {
 
 func getHotelBookingByID(s BookingService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id бронирования должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgBookingIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -304,12 +304,12 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 		switch {
 		case rawHotelID != "" && rawRoomID != "":
 			fields = append(fields, FieldError{
-				"hotel_id", "conflicting_params",
-				"Параметр hotel_id не сочетается с room_id.",
+				"hotel_id", codeConflictingParams,
+				"Параметр hotel_id не сочетается с room_id",
 			})
 		case rawHotelID == "" && rawRoomID == "":
 			fields = append(fields, *fieldRequired("hotel_id",
-				"Укажите hotel_id или room_id."))
+				"Укажите hotel_id или room_id"))
 		}
 
 		var (
@@ -320,8 +320,8 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 		if rawHotelID != "" && rawRoomID == "" {
 			id, err := parseID(rawHotelID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("hotel_id", "invalid_uuid",
-					"hotel_id должен быть UUID."))
+				fields = append(fields, *fieldInvalid("hotel_id", codeInvalidUUID,
+					msgHotelIDUUID))
 			} else {
 				targetID = id
 				byHotel = true
@@ -331,8 +331,8 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 		if rawRoomID != "" && rawHotelID == "" {
 			id, err := parseID(rawRoomID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("room_id", "invalid_uuid",
-					"room_id должен быть UUID."))
+				fields = append(fields, *fieldInvalid("room_id", codeInvalidUUID,
+					msgRoomIDUUID))
 			} else {
 				targetID = id
 			}
@@ -401,8 +401,8 @@ func parseBookingKinds(
 		case domain.BookingHotel:
 			kinds = append(kinds, k)
 		default:
-			return nil, []FieldError{*fieldInvalid("kind", "invalid_value",
-				"Допустимые типы бронирования: hotel.")}
+			return nil, []FieldError{*fieldInvalid("kind", codeInvalidValue,
+				"Допустимые типы бронирования: hotel")}
 		}
 	}
 
@@ -423,8 +423,8 @@ func parseBookingStatuses(
 		case domain.BookingConfirmed, domain.BookingCancelled, domain.BookingCompleted:
 			statuses = append(statuses, st)
 		default:
-			return nil, []FieldError{*fieldInvalid("status", "invalid_value",
-				"Допустимые статусы бронирования: confirmed, cancelled, completed.")}
+			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
+				"Допустимые статусы бронирования: confirmed, cancelled, completed")}
 		}
 	}
 

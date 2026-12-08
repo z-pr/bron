@@ -22,7 +22,6 @@ type StaffAuthService interface {
 	) (domain.TokenResponse, error)
 
 	Refresh(context.Context, string) (domain.TokenResponse, error)
-
 	RevokeSession(context.Context, uuid.UUID, string) error
 }
 
@@ -35,6 +34,7 @@ type StaffService interface {
 	GetStaffMe(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByID(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByLogin(context.Context, string) (domain.StaffSafe, error)
+
 	GetStaff(
 		context.Context,
 		uint64,
@@ -55,12 +55,14 @@ type StaffUserService interface {
 	GetAccounts(context.Context, uint64, uint64) ([]domain.Account, error)
 
 	GetTopUp(context.Context, uuid.UUID) (domain.TopUp, error)
+
 	GetTopUpsByUserID(
 		context.Context,
 		uuid.UUID,
 		uint64,
 		uint64,
 	) ([]domain.TopUp, error)
+
 	GetTopUpsByAccountID(
 		context.Context,
 		uuid.UUID,
@@ -73,6 +75,7 @@ type StaffUserService interface {
 		uuid.UUID,
 		uuid.UUID,
 	) (domain.SessionList, error)
+
 	GetUserSessionsPurge(
 		context.Context,
 		uuid.UUID,
@@ -87,8 +90,8 @@ type staffLoginRequest struct {
 }
 
 type staffCreateRequest struct {
-	LastName  domain.Null[string] `json:"last_name"`
 	FirstName string              `json:"first_name"`
+	LastName  domain.Null[string] `json:"last_name"`
 }
 
 type accountBalanceResponse struct {
@@ -213,7 +216,7 @@ func staffRefresh(s StaffAuthService) http.HandlerFunc {
 		token := strings.TrimSpace(req.Refresh)
 		if token == "" {
 			writeError(w, r, invalidFields(*fieldRequired("refresh_token",
-				"Укажите refresh_token.")))
+				msgRefreshTokenRequired)))
 			return
 		}
 
@@ -234,13 +237,13 @@ func staffLogout(s StaffAuthService) http.HandlerFunc {
 		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
 		if refTok == "" {
 			writeError(w, r, invalidFields(*fieldRequired("Refresh-Token",
-				"Укажите заголовок Refresh-Token с токеном выхода.")))
+				msgRefreshTokenHeaderReq)))
 			return
 		}
 
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -259,7 +262,7 @@ func getStaffMe(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -279,7 +282,7 @@ func updateStaffPassword(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -330,7 +333,7 @@ func listUsers(s StaffUserService) http.HandlerFunc {
 
 func getUserByID(s StaffUserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id пользователя должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgUserIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -350,7 +353,7 @@ func getUserByID(s StaffUserService) http.HandlerFunc {
 
 func getUserAccount(s StaffUserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id пользователя должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgUserIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -370,7 +373,7 @@ func getUserAccount(s StaffUserService) http.HandlerFunc {
 
 func listUserTopUps(s StaffUserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id пользователя должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgUserIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -400,7 +403,7 @@ func listUserTopUps(s StaffUserService) http.HandlerFunc {
 
 func listUserSessions(s StaffUserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		userID, fe := parseURLUUID(r, "id", "id пользователя должен быть UUID.")
+		userID, fe := parseURLUUID(r, "id", msgUserIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -411,8 +414,8 @@ func listUserSessions(s StaffUserService) http.HandlerFunc {
 		if raw := first(q, "id"); raw != "" {
 			if first(q, "limit") != "" || first(q, "offset") != "" {
 				writeError(w, r, invalidFields(FieldError{
-					"id", "conflicting_params",
-					"Параметр id не сочетается с limit и offset.",
+					"id", codeConflictingParams,
+					msgIDConflictsPage,
 				}))
 				return
 			}
@@ -420,8 +423,8 @@ func listUserSessions(s StaffUserService) http.HandlerFunc {
 			sessID, err := parseID(raw)
 			if err != nil {
 				writeError(w, r, invalidFields(FieldError{
-					"id", "invalid_uuid",
-					"id сеанса должен быть UUID.",
+					"id", codeInvalidUUID,
+					msgSessionIDUUID,
 				}))
 				return
 			}
@@ -486,7 +489,7 @@ func listAccounts(s StaffUserService) http.HandlerFunc {
 
 func listAccountTopUps(s StaffUserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id счёта должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgAccountIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -516,7 +519,7 @@ func listAccountTopUps(s StaffUserService) http.HandlerFunc {
 
 func getTopUpByID(s StaffUserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id пополнения должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgTopUpIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -618,8 +621,8 @@ func parseStaffKinds(q map[string][]string) ([]domain.StaffKind, []FieldError) {
 		case domain.StaffPending, domain.StaffActivated, domain.StaffBlocked:
 			kinds = append(kinds, k)
 		default:
-			return nil, []FieldError{*fieldInvalid("status", "invalid_value",
-				"Допустимые статусы сотрудника: pending, activated, blocked.")}
+			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
+				"Допустимые статусы сотрудника: pending, activated, blocked")}
 		}
 	}
 
@@ -648,8 +651,8 @@ func getStaffByUnq(s StaffService) http.HandlerFunc {
 			writeError(
 				w,
 				r,
-				invalidFields(*fieldInvalid("unq", "invalid_format",
-					"Параметр unq должен быть UUID или корректным логином.")),
+				invalidFields(*fieldInvalid("unq", codeInvalidFormat,
+					"Параметр unq должен быть UUID или корректным логином")),
 			)
 			return
 		}
@@ -668,7 +671,7 @@ func getStaffByUnq(s StaffService) http.HandlerFunc {
 
 func blockStaff(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id сотрудника должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgStaffUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -687,7 +690,7 @@ func blockStaff(s StaffService) http.HandlerFunc {
 
 func unblockStaff(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id сотрудника должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgStaffUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return

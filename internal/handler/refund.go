@@ -16,18 +16,21 @@ type RefundService interface {
 	GetUserRefund(context.Context, uuid.UUID, uuid.UUID) (domain.Refund, error)
 	GetRefund(context.Context, uuid.UUID) (domain.Refund, error)
 	GetRefundByBookingID(context.Context, uuid.UUID) (domain.Refund, error)
+
 	GetRefundsByUserID(
 		context.Context,
 		uuid.UUID,
 		uint64,
 		uint64,
 	) ([]domain.Refund, error)
+
 	GetRefundsByAccountID(
 		context.Context,
 		uuid.UUID,
 		uint64,
 		uint64,
 	) ([]domain.Refund, error)
+
 	GetRefunds(context.Context, uint64, uint64) ([]domain.Refund, error)
 }
 
@@ -56,8 +59,8 @@ func RegisterStaffRefundHandler(
 
 		r.Get("/refunds", listStaffRefunds(s))
 		r.Get("/refunds/{id}", getStaffRefundByID(s))
-		r.Get("/users/{id}/refunds", listStaffUserRefunds(s))
-		r.Get("/accounts/{id}/refunds", listStaffAccountRefunds(s))
+		r.Get("/refunds/users/{id}", listStaffUserRefunds(s))
+		r.Get("/refunds/accounts/{id}", listStaffAccountRefunds(s))
 	})
 }
 
@@ -65,7 +68,7 @@ func listMeRefunds(s RefundService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
@@ -95,11 +98,11 @@ func getMeRefundByID(s RefundService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uID, ok := claimsOf(r)
 		if !ok {
-			writeError(w, r, newError(Internal, "internal", internalMessage))
+			writeError(w, r, errInternal)
 			return
 		}
 
-		id, fe := parseURLUUID(r, "id", "id возврата должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgRefundIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -129,16 +132,21 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 			if rawUserID != "" || rawAccountID != "" ||
 				first(q, "limit") != "" || first(q, "offset") != "" {
 				writeError(w, r, invalidFields(FieldError{
-					"booking_id", "conflicting_params",
-					"Параметр booking_id не сочетается с user_id, account_id, limit и offset.",
+					"booking_id",
+					codeConflictingParams,
+					"Параметр booking_id не сочетается с user_id, account_id, limit и offset",
 				}))
 				return
 			}
 
 			bookingID, err := parseID(rawBookingID)
 			if err != nil {
-				writeError(w, r, invalidFields(*fieldInvalid("booking_id", "invalid_uuid",
-					"booking_id должен быть UUID.")))
+				writeError(
+					w,
+					r,
+					invalidFields(*fieldInvalid("booking_id", codeInvalidUUID,
+						"booking_id должен быть UUID")),
+				)
 				return
 			}
 
@@ -158,8 +166,8 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 
 		if rawUserID != "" && rawAccountID != "" {
 			fields = append(fields, FieldError{
-				"user_id", "conflicting_params",
-				"Параметр user_id не сочетается с account_id.",
+				"user_id", codeConflictingParams,
+				"Параметр user_id не сочетается с account_id",
 			})
 		}
 
@@ -171,8 +179,8 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 		if rawUserID != "" {
 			id, err := parseID(rawUserID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("user_id", "invalid_uuid",
-					"user_id должен быть UUID."))
+				fields = append(fields, *fieldInvalid("user_id", codeInvalidUUID,
+					"user_id должен быть UUID"))
 			} else {
 				userID = id
 			}
@@ -181,8 +189,11 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 		if rawAccountID != "" {
 			id, err := parseID(rawAccountID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("account_id", "invalid_uuid",
-					"account_id должен быть UUID."))
+				fields = append(
+					fields,
+					*fieldInvalid("account_id", codeInvalidUUID,
+						"account_id должен быть UUID"),
+				)
 			} else {
 				accountID = id
 			}
@@ -204,7 +215,12 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 		case rawUserID != "":
 			refunds, err = s.GetRefundsByUserID(ctx, userID, offset, limit)
 		case rawAccountID != "":
-			refunds, err = s.GetRefundsByAccountID(ctx, accountID, offset, limit)
+			refunds, err = s.GetRefundsByAccountID(
+				ctx,
+				accountID,
+				offset,
+				limit,
+			)
 		default:
 			refunds, err = s.GetRefunds(ctx, offset, limit)
 		}
@@ -223,7 +239,7 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 
 func getStaffRefundByID(s RefundService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id возврата должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgRefundIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -243,7 +259,7 @@ func getStaffRefundByID(s RefundService) http.HandlerFunc {
 
 func listStaffUserRefunds(s RefundService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id пользователя должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgUserIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
@@ -273,7 +289,7 @@ func listStaffUserRefunds(s RefundService) http.HandlerFunc {
 
 func listStaffAccountRefunds(s RefundService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, fe := parseURLUUID(r, "id", "id счёта должен быть UUID.")
+		id, fe := parseURLUUID(r, "id", msgAccountIDUUID)
 		if fe != nil {
 			writeError(w, r, invalidFields(*fe))
 			return
