@@ -58,6 +58,7 @@ func Run() error {
 	hr := repository.NewHotelRepository(pp)
 	sar := repository.NewStaffActivityRepository(pp)
 	br := repository.NewBookingRepository(pp)
+	rr := repository.NewRefundRepository(pp)
 
 	seeded, err := service.EnsureAdmin(
 		ctx,
@@ -106,10 +107,11 @@ func Run() error {
 	hs := service.NewHotelService(&hr, &act)
 	hrs := service.NewHotelRoomService(&hr, &act)
 	bs := service.NewBookingService(&br)
+	rs := service.NewRefundService(&rr)
 
 	r.Route("/api/v1", func(r chi.Router) {
-		handler.MountUsers(r, &as, &us, cfg.AccessSecret)
-		handler.MountStaff(r, &sas, &ss, &us, &als, &act, cfg.AccessSecret)
+		handler.MountUsers(r, &as, &us, &rs, cfg.AccessSecret)
+		handler.MountStaff(r, &sas, &ss, &us, &als, &act, &rs, cfg.AccessSecret)
 		handler.MountHotels(r, &hs, &hrs, cfg.AccessSecret)
 		handler.MountBookings(r, &bs, cfg.AccessSecret)
 	})
