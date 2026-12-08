@@ -63,6 +63,8 @@ var expectedConstraints = []string{
 	"ck_staff_activities_action",
 	"ck_staff_activities_entity_type",
 	"ck_staff_activities_details",
+	"ck_staff_activated_login",
+	"ck_staff_activated_password_hash",
 }
 
 var expectedIndexes = []string{
@@ -82,7 +84,7 @@ var expectedIndexes = []string{
 	"idx_staff_activities_entity_id",
 }
 
-const headVersion int64 = 7
+const headVersion int64 = 8
 
 var droppedAfterVersionTwo = []string{"idx_sessions_user_created"}
 
