@@ -40,11 +40,13 @@ func MountUsers(
 	r chi.Router,
 	auth AuthService,
 	me MeService,
+	refunds RefundService,
 	accessSecret string,
 ) {
 	r.Route("/users", func(r chi.Router) {
 		RegisterAuthHandler(auth, r, accessSecret)
 		RegisterMeHandler(me, r, accessSecret)
+		RegisterUserRefundHandler(refunds, r, accessSecret)
 	})
 }
 

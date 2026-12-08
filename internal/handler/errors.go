@@ -159,6 +159,10 @@ func translate(err error) *Error {
 		return newError(Invalid, "invalid_booking_dates",
 			"Дата выезда должна быть позже даты заезда.")
 
+	case errors.Is(err, repository.ErrRefundNotFound):
+		return newError(NotFound, "refund_not_found",
+			"Возврат не найден.")
+
 	case errors.Is(err, ErrInvalidUUIDFormat):
 		return newError(Internal, "internal", internalMessage)
 

@@ -155,7 +155,7 @@ func TestUserAndStaffRoleGuards(t *testing.T) {
 	const secret = "test-access-secret-0123456789abcdef"
 
 	r := chi.NewRouter()
-	MountUsers(r, stubAuthService{}, stubMeService{}, secret)
+	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret)
 	r.Route("/staff", func(r chi.Router) {
 		RegisterStaffHandler(stubStaffAuthService{}, nil, nil, r, secret)
 	})

@@ -102,12 +102,14 @@ func MountStaff(
 	users StaffUserService,
 	links ActivationLinkService,
 	activities StaffActivityService,
+	refunds RefundService,
 	accessSecret string,
 ) {
 	r.Route("/staff", func(r chi.Router) {
 		RegisterStaffHandler(auth, staff, users, r, accessSecret)
 		RegisterActivationLinkHandler(links, r, accessSecret)
 		RegisterStaffActivityHandler(activities, r, accessSecret)
+		RegisterStaffRefundHandler(refunds, r, accessSecret)
 	})
 }
 
