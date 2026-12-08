@@ -17,11 +17,11 @@ type StaffSafe struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
+	Login    *string `json:"login"`
 	LastName *string `json:"last_name"`
 
 	Status StaffKind `json:"status"`
 
-	Login     string `json:"login"`
 	FirstName string `json:"first_name"`
 
 	ID uuid.UUID `json:"id"`
