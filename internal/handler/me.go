@@ -119,7 +119,7 @@ func updateMe(s MeService) http.HandlerFunc {
 			return
 		}
 
-		if uu.Email == nil && uu.Phone == nil && uu.Name == nil {
+		if !uu.Email.Valid && !uu.Phone.Valid && !uu.Name.Valid {
 			writeError(w, r, invalidFields(FieldError{
 				"body", "empty_update",
 				"Укажите хотя бы одно поле: name, email или phone_number.",
@@ -129,27 +129,27 @@ func updateMe(s MeService) http.HandlerFunc {
 
 		var fields []FieldError
 
-		if uu.Email != nil {
-			if email, fe := validEmail("email", *uu.Email); fe != nil {
+		if uu.Email.Valid {
+			if email, fe := validEmail("email", uu.Email.Val); fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				uu.Email = &email
+				uu.Email = domain.Some(email)
 			}
 		}
 
-		if uu.Phone != nil {
-			if phone, fe := validPhone("phone_number", *uu.Phone); fe != nil {
+		if uu.Phone.Valid {
+			if phone, fe := validPhone("phone_number", uu.Phone.Val); fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				uu.Phone = &phone
+				uu.Phone = domain.Some(phone)
 			}
 		}
 
-		if uu.Name != nil {
-			if name, fe := validName(*uu.Name); fe != nil {
+		if uu.Name.Valid {
+			if name, fe := validName(uu.Name.Val); fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				uu.Name = &name
+				uu.Name = domain.Some(name)
 			}
 		}
 

@@ -45,39 +45,39 @@ func listStaffActivities(s StaffActivityService) http.HandlerFunc {
 		actions, actionFields := parseStaffActivityActions(q)
 		fields = append(fields, actionFields...)
 
-		var staffID *uuid.UUID
+		var staffID domain.Null[uuid.UUID]
 		if raw := strings.TrimSpace(first(q, "staff_id")); raw != "" {
 			id, err := parseID(raw)
 			if err != nil {
 				fields = append(fields, *fieldInvalid("staff_id", "invalid_uuid",
 					"staff_id должен быть UUID."))
 			} else {
-				staffID = &id
+				staffID = domain.Some(id)
 			}
 		}
 
-		var entityType *domain.StaffActivityEntityType
+		var entityType domain.Null[domain.StaffActivityEntityType]
 		if raw := strings.TrimSpace(first(q, "entity_type")); raw != "" {
 			switch et := domain.StaffActivityEntityType(raw); et {
 			case domain.EntityHotel,
 				domain.EntityHotelContact,
 				domain.EntityHotelRoomClass,
 				domain.EntityHotelRoom:
-				entityType = &et
+				entityType = domain.Some(et)
 			default:
 				fields = append(fields, *fieldInvalid("entity_type", "invalid_value",
 					"Допустимые типы сущности: hotel, hotel_contact, hotel_room_class, hotel_room."))
 			}
 		}
 
-		var entityID *uuid.UUID
+		var entityID domain.Null[uuid.UUID]
 		if raw := strings.TrimSpace(first(q, "entity_id")); raw != "" {
 			id, err := parseID(raw)
 			if err != nil {
 				fields = append(fields, *fieldInvalid("entity_id", "invalid_uuid",
 					"entity_id должен быть UUID."))
 			} else {
-				entityID = &id
+				entityID = domain.Some(id)
 			}
 		}
 

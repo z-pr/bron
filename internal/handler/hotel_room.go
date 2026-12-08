@@ -63,10 +63,10 @@ type hotelRoomCreateRequest struct {
 }
 
 type hotelRoomUpdateRequest struct {
-	ClassID    *string  `json:"class_id"`
-	Name       *string  `json:"name"`
-	MaxPersons *int16   `json:"max_persons"`
-	NightPrice *float64 `json:"night_price"`
+	ClassID    domain.Null[string]  `json:"class_id"`
+	Name       domain.Null[string]  `json:"name"`
+	MaxPersons domain.Null[int16]   `json:"max_persons"`
+	NightPrice domain.Null[float64] `json:"night_price"`
 }
 
 type roomStatusRequest struct {
@@ -196,8 +196,8 @@ func updateRoom(s HotelRoomService) http.HandlerFunc {
 			return
 		}
 
-		if req.ClassID == nil && req.Name == nil &&
-			req.MaxPersons == nil && req.NightPrice == nil {
+		if !req.ClassID.Valid && !req.Name.Valid &&
+			!req.MaxPersons.Valid && !req.NightPrice.Valid {
 			writeError(w, r, invalidFields(FieldError{
 				"body", "empty_update",
 				"Укажите хотя бы одно поле: class_id, name, max_persons или night_price.",
@@ -210,31 +210,31 @@ func updateRoom(s HotelRoomService) http.HandlerFunc {
 			upd    domain.HotelRoomUpdate
 		)
 
-		if req.ClassID != nil {
-			cid, err := parseID(*req.ClassID)
+		if req.ClassID.Valid {
+			cid, err := parseID(req.ClassID.Val)
 			if err != nil {
 				fields = append(fields, *fieldInvalid("class_id", "invalid_uuid",
 					"class_id должен быть UUID."))
 			} else {
-				upd.ClassID = &cid
+				upd.ClassID = domain.Some(cid)
 			}
 		}
 
-		if req.Name != nil {
+		if req.Name.Valid {
 			v, fe := validTextField(
-				"name", *req.Name, 50,
+				"name", req.Name.Val, 50,
 				"Укажите название номера.",
 				"Название номера не должно превышать 50 символов.",
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				upd.Name = &v
+				upd.Name = domain.Some(v)
 			}
 		}
 
-		if req.MaxPersons != nil {
-			if *req.MaxPersons <= 0 {
+		if req.MaxPersons.Valid {
+			if req.MaxPersons.Val <= 0 {
 				fields = append(fields, *fieldInvalid("max_persons", "too_small",
 					"Количество мест должно быть больше нуля."))
 			} else {
@@ -242,8 +242,8 @@ func updateRoom(s HotelRoomService) http.HandlerFunc {
 			}
 		}
 
-		if req.NightPrice != nil {
-			if *req.NightPrice <= 0 {
+		if req.NightPrice.Valid {
+			if req.NightPrice.Val <= 0 {
 				fields = append(fields, *fieldInvalid("night_price", "too_small",
 					"Цена за ночь должна быть больше нуля."))
 			} else {
@@ -321,48 +321,47 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 		statuses, statusFields := parseRoomStatuses(q)
 		fields = append(fields, statusFields...)
 
-		var classID *uuid.UUID
+		var classID domain.Null[uuid.UUID]
 		if raw := strings.TrimSpace(first(q, "class_id")); raw != "" {
 			cid, err := parseID(raw)
 			if err != nil {
 				fields = append(fields, *fieldInvalid("class_id", "invalid_uuid",
 					"class_id должен быть UUID."))
 			} else {
-				classID = &cid
+				classID = domain.Some(cid)
 			}
 		}
 
-		var minPersons *int16
+		var minPersons domain.Null[int16]
 		if raw := strings.TrimSpace(first(q, "min_persons")); raw != "" {
 			n, err := strconv.ParseInt(raw, 10, 16)
 			if err != nil || n <= 0 {
 				fields = append(fields, *fieldInvalid("min_persons", "invalid_number",
 					"min_persons должен быть целым числом больше нуля."))
 			} else {
-				v := int16(n)
-				minPersons = &v
+				minPersons = domain.Some(int16(n))
 			}
 		}
 
-		var minPrice *float64
+		var minPrice domain.Null[float64]
 		if raw := strings.TrimSpace(first(q, "min_price")); raw != "" {
 			v, err := strconv.ParseFloat(raw, 64)
 			if err != nil || v <= 0 {
 				fields = append(fields, *fieldInvalid("min_price", "invalid_number",
 					"min_price должен быть числом больше нуля."))
 			} else {
-				minPrice = &v
+				minPrice = domain.Some(v)
 			}
 		}
 
-		var maxPrice *float64
+		var maxPrice domain.Null[float64]
 		if raw := strings.TrimSpace(first(q, "max_price")); raw != "" {
 			v, err := strconv.ParseFloat(raw, 64)
 			if err != nil || v <= 0 {
 				fields = append(fields, *fieldInvalid("max_price", "invalid_number",
 					"max_price должен быть числом больше нуля."))
 			} else {
-				maxPrice = &v
+				maxPrice = domain.Some(v)
 			}
 		}
 

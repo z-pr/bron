@@ -276,8 +276,8 @@ func updateHotel(s HotelService) http.HandlerFunc {
 			return
 		}
 
-		if req.Name == nil && req.Country == nil && req.City == nil &&
-			req.Address == nil {
+		if !req.Name.Valid && !req.Country.Valid && !req.City.Valid &&
+			!req.Address.Valid {
 			writeError(w, r, invalidFields(FieldError{
 				"body", "empty_update",
 				"Укажите хотя бы одно поле: name, country, city или address.",
@@ -287,55 +287,55 @@ func updateHotel(s HotelService) http.HandlerFunc {
 
 		var fields []FieldError
 
-		if req.Name != nil {
+		if req.Name.Valid {
 			v, fe := validTextField(
-				"name", *req.Name, 120,
+				"name", req.Name.Val, 120,
 				"Укажите название отеля.",
 				"Название отеля не должно превышать 120 символов.",
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				req.Name = &v
+				req.Name = domain.Some(v)
 			}
 		}
 
-		if req.Country != nil {
+		if req.Country.Valid {
 			v, fe := validTextField(
-				"country", *req.Country, 100,
+				"country", req.Country.Val, 100,
 				"Укажите страну.",
 				"Название страны не должно превышать 100 символов.",
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				req.Country = &v
+				req.Country = domain.Some(v)
 			}
 		}
 
-		if req.City != nil {
+		if req.City.Valid {
 			v, fe := validTextField(
-				"city", *req.City, 100,
+				"city", req.City.Val, 100,
 				"Укажите город.",
 				"Название города не должно превышать 100 символов.",
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				req.City = &v
+				req.City = domain.Some(v)
 			}
 		}
 
-		if req.Address != nil {
+		if req.Address.Valid {
 			v, fe := validTextField(
-				"address", *req.Address, 250,
+				"address", req.Address.Val, 250,
 				"Укажите адрес.",
 				"Адрес не должен превышать 250 символов.",
 			)
 			if fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				req.Address = &v
+				req.Address = domain.Some(v)
 			}
 		}
 
@@ -392,14 +392,14 @@ func listHotels(s HotelService) http.HandlerFunc {
 		statuses, statusFields := parseHotelStatuses(q)
 		fields = append(fields, statusFields...)
 
-		var country *string
+		var country domain.Null[string]
 		if raw := strings.TrimSpace(first(q, "country")); raw != "" {
-			country = &raw
+			country = domain.Some(raw)
 		}
 
-		var city *string
+		var city domain.Null[string]
 		if raw := strings.TrimSpace(first(q, "city")); raw != "" {
-			city = &raw
+			city = domain.Some(raw)
 		}
 
 		if len(fields) > 0 {

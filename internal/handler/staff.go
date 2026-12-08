@@ -87,8 +87,8 @@ type staffLoginRequest struct {
 }
 
 type staffCreateRequest struct {
-	FirstName string  `json:"first_name"`
-	LastName  *string `json:"last_name"`
+	LastName  domain.Null[string] `json:"last_name"`
+	FirstName string              `json:"first_name"`
 }
 
 type accountBalanceResponse struct {
@@ -548,13 +548,13 @@ func createStaff(s StaffService) http.HandlerFunc {
 			fields = append(fields, *fe)
 		}
 
-		var lastName *string
-		if req.LastName != nil {
-			ln, fe := validNameField("last_name", *req.LastName)
+		var lastName domain.Null[string]
+		if req.LastName.Valid {
+			ln, fe := validNameField("last_name", req.LastName.Val)
 			if fe != nil {
 				fields = append(fields, *fe)
 			} else {
-				lastName = &ln
+				lastName = domain.Some(ln)
 			}
 		}
 
