@@ -257,10 +257,21 @@ func (r *BookingRepository) CancelHotelBooking(
 		return err
 	}
 
+	var accID uuid.UUID
+	if err := tx.QueryRow(
+		ctx,
+		"UPDATE accounts SET balance = balance + $2 WHERE user_id = $1 RETURNING id",
+		userID,
+		refundAmount,
+	).Scan(&accID); err != nil {
+		return err
+	}
+
 	if _, err := tx.Exec(
 		ctx,
-		"UPDATE accounts SET balance = balance + $2 WHERE user_id = $1",
-		userID,
+		"INSERT INTO refunds (booking_id, account_id, amount) VALUES ($1, $2, $3)",
+		bookingID,
+		accID,
 		refundAmount,
 	); err != nil {
 		return err

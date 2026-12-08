@@ -55,6 +55,8 @@ var (
 	ErrInsufficientFunds     = errors.New("insufficient funds")
 	ErrRoomAlreadyBooked     = errors.New("room already booked")
 	ErrInvalidBookingDates   = errors.New("invalid booking dates")
+
+	ErrRefundNotFound = errors.New("refund not found")
 )
 
 const purgeDelay = 15 * 24 * time.Hour
