@@ -19,6 +19,7 @@ var expectedTables = []string{
 	"hotels", "hotel_contacts", "hotel_room_classes", "hotel_rooms",
 	"staff_activities",
 	"bookings", "hotel_bookings",
+	"refunds",
 }
 
 var expectedConstraints = []string{
@@ -78,6 +79,8 @@ var expectedConstraints = []string{
 	"ck_hotel_bookings_guests",
 	"ck_hotel_bookings_night_price",
 	"ex_hotel_bookings_room_dates",
+	"uq_refunds_booking_id",
+	"ck_refunds_amount",
 }
 
 var expectedIndexes = []string{
@@ -98,9 +101,10 @@ var expectedIndexes = []string{
 	"idx_bookings_user_id",
 	"idx_bookings_status",
 	"idx_hotel_bookings_room_dates",
+	"idx_refunds_account_id",
 }
 
-const headVersion int64 = 9
+const headVersion int64 = 10
 
 var droppedAfterVersionTwo = []string{"idx_sessions_user_created"}
 
