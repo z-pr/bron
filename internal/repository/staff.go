@@ -133,14 +133,6 @@ func (r *StaffRepository) GetStaff(
 		ORDER BY (status = 'activated') DESC, created_at DESC
 		OFFSET $2 LIMIT $3`
 
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	staff := make([]domain.StaffSafe, 0, limit)
 
 	rows, err := r.p.Query(ctx, query, kinds, offset, limit)

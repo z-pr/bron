@@ -48,11 +48,6 @@ var (
 	ErrStaffActivityNotFound = errors.New("staff activity not found")
 )
 
-const (
-	maxPageCap    = 100
-	maxPageOffset = 1 << 24
-)
-
 const purgeDelay = 15 * 24 * time.Hour
 
 func mapErr(err error, notFound error) error {

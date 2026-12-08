@@ -157,7 +157,15 @@ func (r *HotelRepository) GetHotelRooms(
 	offset, limit uint64,
 	f domain.HotelRoomFilter,
 ) ([]domain.HotelRoom, error) {
-	return r.getHotelRooms(ctx, hotelRoomColumns, hotelID, offset, limit, f, scanHotelRoom)
+	return r.getHotelRooms(
+		ctx,
+		hotelRoomColumns,
+		hotelID,
+		offset,
+		limit,
+		f,
+		scanHotelRoom,
+	)
 }
 
 func (r *HotelRepository) GetHotelRoomsForStaff(
@@ -166,7 +174,15 @@ func (r *HotelRepository) GetHotelRoomsForStaff(
 	offset, limit uint64,
 	f domain.HotelRoomFilter,
 ) ([]domain.HotelRoom, error) {
-	return r.getHotelRooms(ctx, hotelRoomStaffColumns, hotelID, offset, limit, f, scanHotelRoomForStaff)
+	return r.getHotelRooms(
+		ctx,
+		hotelRoomStaffColumns,
+		hotelID,
+		offset,
+		limit,
+		f,
+		scanHotelRoomForStaff,
+	)
 }
 
 func (r *HotelRepository) getHotelRooms(
@@ -187,14 +203,6 @@ func (r *HotelRepository) getHotelRooms(
 			AND status = ANY($6::text[])
 		ORDER BY created_at DESC
 		OFFSET $7 LIMIT $8`
-
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
 
 	statuses := f.Statuses
 	if len(statuses) == 0 {

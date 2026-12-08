@@ -181,14 +181,6 @@ func (r *UserRepository) GetUsers(
 		ORDER BY created_at DESC
 		OFFSET $1 LIMIT $2`
 
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	users := make([]domain.UserSafe, 0, limit)
 
 	rows, err := r.p.Query(ctx, query, offset, limit)

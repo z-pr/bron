@@ -138,13 +138,6 @@ func (r *UserRepository) GetUserSessionsPurge(
 		ORDER BY s.created_at DESC
 		OFFSET $2 LIMIT $3`
 
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	sess := make([]domain.SessionList, 0, limit)
 
 	rows, err := r.p.Query(ctx, query, principalID, offset, limit)

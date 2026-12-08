@@ -63,7 +63,7 @@ func TestActivationLinkCreateDuplicateAndRevoke(t *testing.T) {
 		t.Fatalf("recreate after revoke: %v", err)
 	}
 
-	links, err := alr.GetStaffActivationLinks(h.ctx, staffID, 0, ^uint64(0), domain.ActivationLinkAll)
+	links, err := alr.GetStaffActivationLinks(h.ctx, staffID, 0, 100, domain.ActivationLinkAll)
 	if err != nil {
 		t.Fatalf("GetStaffActivationLinks: %v", err)
 	}

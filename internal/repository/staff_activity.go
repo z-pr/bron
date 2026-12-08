@@ -111,14 +111,6 @@ func (r *StaffActivityRepository) GetActivities(
 		ORDER BY id DESC
 		OFFSET $5 LIMIT $6`
 
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	actions := f.Actions
 	if len(actions) == 0 {
 		actions = domain.StaffActivityActionsAll

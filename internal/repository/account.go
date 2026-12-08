@@ -60,14 +60,6 @@ func (r *UserRepository) GetAccounts(
 	ctx context.Context,
 	offset, limit uint64,
 ) ([]domain.Account, error) {
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	accs := make([]domain.Account, 0, limit)
 
 	const query = `SELECT id, user_id, balance
@@ -152,14 +144,6 @@ func (r *UserRepository) getTopUps(
 	id uuid.UUID,
 	offset, limit uint64,
 ) ([]domain.TopUp, error) {
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	tps := make([]domain.TopUp, 0, limit)
 
 	rows, err := r.p.Query(ctx, query, id, offset, limit)

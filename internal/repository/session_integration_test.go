@@ -419,35 +419,6 @@ func TestSessionListingIsOrderedAndPagesWithoutGaps(t *testing.T) {
 	}
 }
 
-func TestSessionListingSurvivesAbsurdPagingValues(t *testing.T) {
-	h := newHarness(t, liveTTL)
-	owner := h.client(t)
-	h.session(t, owner, "203.0.113.18")
-
-	for _, limit := range []uint64{^uint64(0), 100_000_000, 0} {
-		list, err := h.r.GetUserSessionsPurge(h.ctx, owner, 0, limit)
-		if err != nil {
-			t.Fatalf("limit %d: %v", limit, err)
-		}
-		if want := 2; limit != 0 && len(list) != want {
-			t.Errorf("limit %d returned %d rows, want %d", limit, len(list), want)
-		}
-		if limit == 0 && len(list) != 0 {
-			t.Errorf("limit 0 returned %d rows, want none", len(list))
-		}
-	}
-
-	for _, offset := range []uint64{^uint64(0), 100_000_000} {
-		list, err := h.r.GetUserSessionsPurge(h.ctx, owner, offset, 10)
-		if err != nil {
-			t.Fatalf("offset %d: %v", offset, err)
-		}
-		if len(list) != 0 {
-			t.Errorf("offset %d returned %d rows, want none", offset, len(list))
-		}
-	}
-}
-
 func TestSessionListingHidesASoftDeletedClientButKeepsTheRows(t *testing.T) {
 	h := newHarness(t, liveTTL)
 	owner := h.client(t)

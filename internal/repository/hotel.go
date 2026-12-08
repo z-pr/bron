@@ -170,14 +170,6 @@ func (r *HotelRepository) getHotels(
 		ORDER BY created_at DESC
 		OFFSET $4 LIMIT $5`
 
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	statuses := f.Statuses
 	if len(statuses) == 0 {
 		statuses = domain.HotelStatusesAll

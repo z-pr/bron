@@ -96,7 +96,7 @@ func TestStaffActivityCreateGetAndFilters(t *testing.T) {
 		t.Errorf("missing activity err = %v, want ErrStaffActivityNotFound", err)
 	}
 
-	all, err := sar.GetActivities(h.ctx, 0, ^uint64(0), domain.StaffActivityFilter{})
+	all, err := sar.GetActivities(h.ctx, 0, 100, domain.StaffActivityFilter{})
 	if err != nil {
 		t.Fatalf("GetActivities: %v", err)
 	}

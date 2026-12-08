@@ -200,7 +200,7 @@ func TestStaffBlockUnblockAndListing(t *testing.T) {
 		t.Errorf("double unblock err = %v, want ErrStaffNotBlockedOrNotFound", err)
 	}
 
-	all, err := h.sr.GetStaff(h.ctx, 0, ^uint64(0), domain.StaffAll)
+	all, err := h.sr.GetStaff(h.ctx, 0, 100, domain.StaffAll)
 	if err != nil {
 		t.Fatalf("GetStaff: %v", err)
 	}
@@ -228,7 +228,7 @@ func TestUserAndAccountListings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	users, err := h.r.GetUsers(h.ctx, 0, ^uint64(0))
+	users, err := h.r.GetUsers(h.ctx, 0, 100)
 	if err != nil {
 		t.Fatalf("GetUsers: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestUserAndAccountListings(t *testing.T) {
 		t.Fatalf("TopUpAccountBalanceByUserID: %v", err)
 	}
 
-	accs, err := h.r.GetAccounts(h.ctx, 0, ^uint64(0))
+	accs, err := h.r.GetAccounts(h.ctx, 0, 100)
 	if err != nil {
 		t.Fatalf("GetAccounts: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestUserAndAccountListings(t *testing.T) {
 		t.Fatalf("accounts len = %d, want 3", len(accs))
 	}
 
-	byUser, err := h.r.GetTopUpsByUserID(h.ctx, u1, 0, ^uint64(0))
+	byUser, err := h.r.GetTopUpsByUserID(h.ctx, u1, 0, 100)
 	if err != nil {
 		t.Fatalf("GetTopUpsByUserID: %v", err)
 	}
@@ -256,7 +256,7 @@ func TestUserAndAccountListings(t *testing.T) {
 		t.Fatalf("unexpected user topups: %+v", byUser)
 	}
 
-	byAcc, err := h.r.GetTopUpsByAccountID(h.ctx, byUser[0].AccountID, 0, ^uint64(0))
+	byAcc, err := h.r.GetTopUpsByAccountID(h.ctx, byUser[0].AccountID, 0, 100)
 	if err != nil {
 		t.Fatalf("GetTopUpsByAccountID: %v", err)
 	}

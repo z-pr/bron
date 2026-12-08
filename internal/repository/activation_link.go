@@ -143,14 +143,6 @@ func (r *ActivationLinkRepository) GetStaffActivationLinks(
 		ORDER BY created_at DESC
 		OFFSET $3 LIMIT $4`
 
-	if limit > maxPageCap {
-		limit = maxPageCap
-	}
-
-	if offset > maxPageOffset {
-		offset = maxPageOffset
-	}
-
 	links := make([]domain.ActivationLink, 0, limit)
 
 	rows, err := r.p.Query(ctx, query, staffID, kinds, offset, limit)

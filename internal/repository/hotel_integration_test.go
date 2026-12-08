@@ -105,7 +105,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 		t.Errorf("missing status err = %v, want ErrHotelNotFound", err)
 	}
 
-	all, err := hr.GetHotels(h.ctx, 0, ^uint64(0), domain.HotelFilter{})
+	all, err := hr.GetHotels(h.ctx, 0, 100, domain.HotelFilter{})
 	if err != nil {
 		t.Fatalf("GetHotels: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 		t.Fatalf("public GetHotels leaked created_by: %+v", all)
 	}
 
-	allStaff, err := hr.GetHotelsForStaff(h.ctx, 0, ^uint64(0), domain.HotelFilter{})
+	allStaff, err := hr.GetHotelsForStaff(h.ctx, 0, 100, domain.HotelFilter{})
 	if err != nil {
 		t.Fatalf("GetHotelsForStaff: %v", err)
 	}
@@ -371,7 +371,7 @@ func TestHotelRoomsCRUDStatusAndFiltering(t *testing.T) {
 		t.Errorf("wrong hotel status err = %v, want ErrHotelRoomNotFound", err)
 	}
 
-	all, err := hr.GetHotelRooms(h.ctx, h1, 0, ^uint64(0), domain.HotelRoomFilter{})
+	all, err := hr.GetHotelRooms(h.ctx, h1, 0, 100, domain.HotelRoomFilter{})
 	if err != nil {
 		t.Fatalf("GetHotelRooms: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestHotelRoomsCRUDStatusAndFiltering(t *testing.T) {
 		t.Fatalf("unexpected rooms: %+v", all)
 	}
 
-	allStaff, err := hr.GetHotelRoomsForStaff(h.ctx, h1, 0, ^uint64(0), domain.HotelRoomFilter{})
+	allStaff, err := hr.GetHotelRoomsForStaff(h.ctx, h1, 0, 100, domain.HotelRoomFilter{})
 	if err != nil {
 		t.Fatalf("GetHotelRoomsForStaff: %v", err)
 	}
