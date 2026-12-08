@@ -44,28 +44,36 @@ func createStaffInTx(
 
 func TestStaffCreateGetAndConstraints(t *testing.T) {
 	h := newHarness(t, liveTTL)
-	login := testutil.UniqueLogin("mgr")
+	alr := NewActivationLinkRepository(h.p)
 
 	id := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
-		Login:        login,
-		FirstName:    "Ivan",
-		PasswordHash: "",
+		FirstName: "Ivan",
 	})
 
 	byID, err := h.sr.GetStaffByID(h.ctx, id)
 	if err != nil {
 		t.Fatalf("GetStaffByID: %v", err)
 	}
-	if byID.ID != id || byID.Login != login || byID.FirstName != "Ivan" || byID.Status != domain.StaffPending {
+	if byID.ID != id || byID.Login != nil || byID.FirstName != "Ivan" || byID.Status != domain.StaffPending {
 		t.Fatalf("unexpected staff: %+v", byID)
+	}
+
+	linkID, err := alr.CreateActivationLink(h.ctx, id, "hash-act-1", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	login := testutil.UniqueLogin("mgr")
+	if _, _, err := alr.ActivateLink(h.ctx, linkID, "hash-act-1", login, "$argon2id$hash"); err != nil {
+		t.Fatalf("ActivateLink: %v", err)
 	}
 
 	byLogin, err := h.sr.GetStaffByLogin(h.ctx, login)
 	if err != nil {
 		t.Fatalf("GetStaffByLogin: %v", err)
 	}
-	if byLogin.ID != id {
-		t.Errorf("got id %v, want %v", byLogin.ID, id)
+	if byLogin.ID != id || byLogin.Login == nil || *byLogin.Login != login {
+		t.Errorf("got %+v, want id=%v login=%s", byLogin, id, login)
 	}
 
 	if _, err := h.sr.GetStaffByID(h.ctx, uuid.New()); !errors.Is(err, ErrStaffNotFound) {
@@ -75,34 +83,39 @@ func TestStaffCreateGetAndConstraints(t *testing.T) {
 		t.Errorf("missing login err = %v, want ErrStaffNotFound", err)
 	}
 
-	tx, err := h.sr.Begin(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(h.ctx)
-
-	_, err = h.sr.CreateStaff(h.ctx, tx, domain.StaffCreate{
-		Login:     login,
-		FirstName: "Duplicate",
+	_, err = h.sr.CreateAdmin(h.ctx, domain.StaffCreate{
+		Login:        login,
+		FirstName:    "Duplicate",
+		PasswordHash: "$argon2id$dup",
 	})
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" || pgErr.ConstraintName != "uq_staff_login" {
 		t.Errorf("duplicate login err = %v, want 23505 uq_staff_login", err)
+	}
+
+	if _, err := h.p.Exec(
+		h.ctx,
+		"INSERT INTO staff (first_name, status, password_hash) VALUES ('NoLogin', 'activated', '$argon2id$x')",
+	); !errors.As(err, &pgErr) || pgErr.ConstraintName != "ck_staff_activated_login" {
+		t.Errorf("activated without login err = %v, want ck_staff_activated_login", err)
+	}
+
+	if _, err := h.p.Exec(
+		h.ctx,
+		"INSERT INTO staff (login, first_name, status) VALUES ($1, 'NoPass', 'activated')",
+		testutil.UniqueLogin("nopass"),
+	); !errors.As(err, &pgErr) || pgErr.ConstraintName != "ck_staff_activated_password_hash" {
+		t.Errorf("activated without password err = %v, want ck_staff_activated_password_hash", err)
 	}
 }
 
 func TestStaffInvalidLoginCheckConstraint(t *testing.T) {
 	h := newHarness(t, liveTTL)
 
-	tx, err := h.sr.Begin(h.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(h.ctx)
-
-	_, err = h.sr.CreateStaff(h.ctx, tx, domain.StaffCreate{
-		Login:     "ab",
-		FirstName: "Short",
+	_, err := h.sr.CreateAdmin(h.ctx, domain.StaffCreate{
+		Login:        "ab",
+		FirstName:    "Short",
+		PasswordHash: "$argon2id$short",
 	})
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "ck_staff_login" {
@@ -143,15 +156,25 @@ func TestStaffAdminCredentialsAndPasswordUpdate(t *testing.T) {
 		t.Errorf("hash = %q, want $argon2id$rotated", creds.PasswordHash)
 	}
 
-	pendingLogin := testutil.UniqueLogin("pend")
+	me, err := h.sr.GetStaffMe(h.ctx, adminID)
+	if err != nil {
+		t.Fatalf("GetStaffMe: %v", err)
+	}
+	if me.ID != adminID || me.Login == nil || *me.Login != adminLogin {
+		t.Fatalf("unexpected GetStaffMe: %+v", me)
+	}
+
+	if _, err := h.sr.GetStaffByID(h.ctx, adminID); !errors.Is(err, ErrStaffNotFound) {
+		t.Errorf("admin GetStaffByID err = %v, want ErrStaffNotFound", err)
+	}
+	if _, err := h.sr.GetStaffByLogin(h.ctx, adminLogin); !errors.Is(err, ErrStaffNotFound) {
+		t.Errorf("admin GetStaffByLogin err = %v, want ErrStaffNotFound", err)
+	}
+
 	pendingID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
-		Login:     pendingLogin,
 		FirstName: "Pending",
 	})
 
-	if _, err := h.sr.GetStaffCredentials(h.ctx, pendingLogin); !errors.Is(err, ErrStaffNotFound) {
-		t.Errorf("pending creds err = %v, want ErrStaffNotFound", err)
-	}
 	if err := h.sr.UpdateStaffPassword(h.ctx, pendingID, "$argon2id$x"); !errors.Is(err, ErrStaffNotActivatedOrNotFound) {
 		t.Errorf("pending update err = %v, want ErrStaffNotActivatedOrNotFound", err)
 	}
@@ -162,6 +185,7 @@ func TestStaffAdminCredentialsAndPasswordUpdate(t *testing.T) {
 
 func TestStaffBlockUnblockAndListing(t *testing.T) {
 	h := newHarness(t, liveTTL)
+	alr := NewActivationLinkRepository(h.p)
 	admLogin := testutil.UniqueLogin("adm")
 	mgrLogin := testutil.UniqueLogin("mgr")
 
@@ -174,29 +198,46 @@ func TestStaffBlockUnblockAndListing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	pendID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
+		FirstName: "PendingMgr",
+	})
 	mgrID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
-		Login:     mgrLogin,
 		FirstName: "Manager",
 	})
 
-	if err := h.sr.BlockStaff(h.ctx, mgrID); !errors.Is(err, ErrStaffNotActivatedOrNotFound) {
+	if err := h.sr.BlockStaff(h.ctx, pendID); !errors.Is(err, ErrStaffNotActivatedOrNotFound) {
 		t.Errorf("block pending err = %v, want ErrStaffNotActivatedOrNotFound", err)
 	}
 
-	if err := h.sr.BlockStaff(h.ctx, admID); err != nil {
+	if err := h.sr.BlockStaff(h.ctx, admID); !errors.Is(err, ErrStaffNotActivatedOrNotFound) {
+		t.Errorf("block admin err = %v, want ErrStaffNotActivatedOrNotFound", err)
+	}
+	if err := h.sr.UnblockStaff(h.ctx, admID); !errors.Is(err, ErrStaffNotBlockedOrNotFound) {
+		t.Errorf("unblock admin err = %v, want ErrStaffNotBlockedOrNotFound", err)
+	}
+
+	linkID, err := alr.CreateActivationLink(h.ctx, mgrID, "mgr-hash", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := alr.ActivateLink(h.ctx, linkID, "mgr-hash", mgrLogin, "$argon2id$mgr"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.sr.BlockStaff(h.ctx, mgrID); err != nil {
 		t.Fatalf("BlockStaff: %v", err)
 	}
-	if _, err := h.sr.GetStaffCredentials(h.ctx, admLogin); !errors.Is(err, ErrStaffNotFound) {
+	if _, err := h.sr.GetStaffCredentials(h.ctx, mgrLogin); !errors.Is(err, ErrStaffNotFound) {
 		t.Errorf("blocked creds err = %v, want ErrStaffNotFound", err)
 	}
-	if err := h.sr.BlockStaff(h.ctx, admID); !errors.Is(err, ErrStaffNotActivatedOrNotFound) {
+	if err := h.sr.BlockStaff(h.ctx, mgrID); !errors.Is(err, ErrStaffNotActivatedOrNotFound) {
 		t.Errorf("double block err = %v, want ErrStaffNotActivatedOrNotFound", err)
 	}
 
-	if err := h.sr.UnblockStaff(h.ctx, admID); err != nil {
+	if err := h.sr.UnblockStaff(h.ctx, mgrID); err != nil {
 		t.Fatalf("UnblockStaff: %v", err)
 	}
-	if err := h.sr.UnblockStaff(h.ctx, admID); !errors.Is(err, ErrStaffNotBlockedOrNotFound) {
+	if err := h.sr.UnblockStaff(h.ctx, mgrID); !errors.Is(err, ErrStaffNotBlockedOrNotFound) {
 		t.Errorf("double unblock err = %v, want ErrStaffNotBlockedOrNotFound", err)
 	}
 
@@ -204,7 +245,7 @@ func TestStaffBlockUnblockAndListing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStaff: %v", err)
 	}
-	if len(all) != 2 || all[0].ID != admID || all[1].ID != mgrID {
+	if len(all) != 2 || all[0].ID != mgrID || all[1].ID != pendID {
 		t.Fatalf("unexpected ordering/list: %+v", all)
 	}
 
@@ -212,7 +253,7 @@ func TestStaffBlockUnblockAndListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pendingOnly) != 1 || pendingOnly[0].ID != mgrID {
+	if len(pendingOnly) != 1 || pendingOnly[0].ID != pendID {
 		t.Fatalf("unexpected pending filter: %+v", pendingOnly)
 	}
 }

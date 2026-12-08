@@ -43,12 +43,19 @@ func scanStaffSafe(row pgx.Row) (domain.StaffSafe, error) {
 	return staff, nil
 }
 
+func (r *StaffRepository) GetStaffMe(
+	ctx context.Context,
+	id uuid.UUID,
+) (domain.StaffSafe, error) {
+	return scanStaffSafe(r.p.QueryRow(ctx, staffSelect+" WHERE id = $1", id))
+}
+
 func (r *StaffRepository) GetStaffByLogin(
 	ctx context.Context,
 	login string,
 ) (domain.StaffSafe, error) {
 	return scanStaffSafe(
-		r.p.QueryRow(ctx, staffSelect+" WHERE login = $1", login),
+		r.p.QueryRow(ctx, staffSelect+" WHERE login = $1 AND role <> 'admin'", login),
 	)
 }
 
@@ -56,7 +63,7 @@ func (r *StaffRepository) GetStaffByID(
 	ctx context.Context,
 	id uuid.UUID,
 ) (domain.StaffSafe, error) {
-	return scanStaffSafe(r.p.QueryRow(ctx, staffSelect+" WHERE id = $1", id))
+	return scanStaffSafe(r.p.QueryRow(ctx, staffSelect+" WHERE id = $1 AND role <> 'admin'", id))
 }
 
 func (r *StaffRepository) CreateStaff(
@@ -64,13 +71,11 @@ func (r *StaffRepository) CreateStaff(
 	tx pgx.Tx,
 	c domain.StaffCreate,
 ) (uuid.UUID, error) {
-	const query = `INSERT INTO staff (login, first_name, last_name, password_hash)
-		VALUES ($1, $2, $3, $4)
+	const query = `INSERT INTO staff (first_name, last_name)
+		VALUES ($1, $2)
 		RETURNING id`
 
-	return r.create(tx.QueryRow(ctx, query,
-		c.Login, c.FirstName, c.LastName, c.PasswordHash,
-	))
+	return r.create(tx.QueryRow(ctx, query, c.FirstName, c.LastName))
 }
 
 func (r *StaffRepository) CreateAdmin(
@@ -129,7 +134,7 @@ func (r *StaffRepository) GetStaff(
 	kinds []domain.StaffKind,
 ) ([]domain.StaffSafe, error) {
 	const query = staffSelect + `
-		WHERE status = ANY($1::text[])
+		WHERE role <> 'admin' AND status = ANY($1::text[])
 		ORDER BY (status = 'activated') DESC, created_at DESC
 		OFFSET $2 LIMIT $3`
 
@@ -170,7 +175,7 @@ func (r *StaffRepository) BlockStaff(
 	ctx context.Context,
 	staffID uuid.UUID,
 ) error {
-	const query = "UPDATE staff SET status = 'blocked' WHERE id = $1 AND status = 'activated'"
+	const query = "UPDATE staff SET status = 'blocked' WHERE id = $1 AND status = 'activated' AND role <> 'admin'"
 
 	ct, err := r.p.Exec(ctx, query, staffID)
 	if err != nil {
@@ -188,7 +193,7 @@ func (r *StaffRepository) UnblockStaff(
 	ctx context.Context,
 	staffID uuid.UUID,
 ) error {
-	const query = "UPDATE staff SET status = 'activated' WHERE id = $1 AND status = 'blocked'"
+	const query = "UPDATE staff SET status = 'activated' WHERE id = $1 AND status = 'blocked' AND role <> 'admin'"
 
 	ct, err := r.p.Exec(ctx, query, staffID)
 	if err != nil {
@@ -207,7 +212,7 @@ func (r *StaffRepository) GetStaffCredentials(
 	login string,
 ) (domain.StaffCredentials, error) {
 	const query = `SELECT id, password_hash, role FROM staff
-		WHERE login = $1 AND status = 'activated' AND password_hash <> ''`
+		WHERE login = $1 AND status = 'activated' AND password_hash IS NOT NULL AND password_hash <> ''`
 
 	var c domain.StaffCredentials
 

@@ -82,46 +82,29 @@ func (r *ActivationLinkRepository) ActivateLink(
 	}
 	defer tx.Rollback(ctx)
 
-	const selectStaff = `SELECT id, role FROM staff
-		WHERE login = $1 AND status = 'pending'
-		FOR UPDATE`
-
-	var (
-		staffID uuid.UUID
-		role    string
-	)
-	if err := tx.QueryRow(ctx, selectStaff, login).Scan(&staffID, &role); err != nil {
-		return uuid.Nil(), "", mapErr(err, ErrStaffNotPendingOrNotFound)
-	}
-
 	const activateLink = `UPDATE activation_links
 		SET status = 'activated', activated_at = now()
 		WHERE id = $1
-			AND staff_id = $2
-			AND secret_hash = $3
+			AND secret_hash = $2
 			AND status = 'pending'
-			AND expires_at > now()`
+			AND expires_at > now()
+		RETURNING staff_id`
 
-	ct, err := tx.Exec(ctx, activateLink, id, staffID, secretHash)
-	if err != nil {
-		return uuid.Nil(), "", err
-	}
-
-	if ct.RowsAffected() == 0 {
-		return uuid.Nil(), "", ErrActivationLinkExpiredOrActivated
+	var staffID uuid.UUID
+	if err := tx.QueryRow(ctx, activateLink, id, secretHash).
+		Scan(&staffID); err != nil {
+		return uuid.Nil(), "", mapErr(err, ErrActivationLinkExpiredOrActivated)
 	}
 
 	const activateStaff = `UPDATE staff
-		SET password_hash = $2, status = 'activated'
-		WHERE id = $1 AND status = 'pending'`
+		SET login = $2, password_hash = $3, status = 'activated'
+		WHERE id = $1 AND status = 'pending'
+		RETURNING role`
 
-	ct, err = tx.Exec(ctx, activateStaff, staffID, passwordHash)
-	if err != nil {
-		return uuid.Nil(), "", err
-	}
-
-	if ct.RowsAffected() == 0 {
-		return uuid.Nil(), "", ErrStaffNotPendingOrNotFound
+	var role string
+	if err := tx.QueryRow(ctx, activateStaff, staffID, login, passwordHash).
+		Scan(&role); err != nil {
+		return uuid.Nil(), "", mapErr(err, ErrStaffNotPendingOrNotFound)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

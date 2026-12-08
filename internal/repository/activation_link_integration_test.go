@@ -8,6 +8,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/testutil"
 )
@@ -17,7 +19,6 @@ func TestActivationLinkCreateDuplicateAndRevoke(t *testing.T) {
 	alr := NewActivationLinkRepository(h.p)
 
 	staffID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
-		Login:     testutil.UniqueLogin("lnk"),
 		FirstName: "Link",
 	})
 
@@ -95,13 +96,12 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 	h := newHarness(t, liveTTL)
 	alr := NewActivationLinkRepository(h.p)
 
-	if _, _, err := alr.ActivateLink(h.ctx, uuid.New(), "hash", "nobody", "$argon2id$x"); !errors.Is(err, ErrStaffNotPendingOrNotFound) {
-		t.Errorf("missing staff err = %v, want ErrStaffNotPendingOrNotFound", err)
+	if _, _, err := alr.ActivateLink(h.ctx, uuid.New(), "hash", "nobody", "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+		t.Errorf("missing link err = %v, want ErrActivationLinkExpiredOrActivated", err)
 	}
 
 	login := testutil.UniqueLogin("act")
 	staffID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
-		Login:     login,
 		FirstName: "Activate",
 	})
 
@@ -169,7 +169,26 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		t.Fatalf("unexpected activated link: %+v", link)
 	}
 
-	if _, _, err := alr.ActivateLink(h.ctx, activeID, "active-hash", login, "$argon2id$again"); !errors.Is(err, ErrStaffNotPendingOrNotFound) {
-		t.Errorf("reactivate err = %v, want ErrStaffNotPendingOrNotFound", err)
+	if _, _, err := alr.ActivateLink(h.ctx, activeID, "active-hash", login, "$argon2id$again"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+		t.Errorf("reactivate err = %v, want ErrActivationLinkExpiredOrActivated", err)
+	}
+
+	otherStaffID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
+		FirstName: "Dup",
+	})
+	otherLinkID, err := alr.CreateActivationLink(h.ctx, otherStaffID, "other-hash", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pgErr *pgconn.PgError
+	if _, _, err := alr.ActivateLink(h.ctx, otherLinkID, "other-hash", login, "$argon2id$dup"); !errors.As(err, &pgErr) || pgErr.ConstraintName != "uq_staff_login" {
+		t.Errorf("dup login err = %v, want uq_staff_login", err)
+	}
+	otherLink, err := alr.GetStaffActivationLink(h.ctx, otherLinkID, otherStaffID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if otherLink.Status != domain.ActivationLinkPending {
+		t.Errorf("link status after dup login = %q, want pending", otherLink.Status)
 	}
 }
