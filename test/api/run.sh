@@ -158,11 +158,21 @@ APP_PID=$!
 BASE_URL="http://127.0.0.1:${APP_PORT}"
 USERS_URL="${BASE_URL}/api/v1/users"
 STAFF_URL="${BASE_URL}/api/v1/staff"
+HOTELS_URL="${BASE_URL}/api/v1/hotels"
+BOOKINGS_URL="${BASE_URL}/api/v1/bookings"
 if ! wait_for_http "${BASE_URL}/healthz"; then
 	log "--- application log ---"
 	cat "${TMP_DIR}/app.log" >&2 || true
 	exit 1
 fi
+
+run_sql() {
+	if [[ -n "$CONTAINER_ID" ]]; then
+		docker exec -i "$CONTAINER_ID" psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null
+	else
+		PGPASSWORD="$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null
+	fi
+}
 
 # --- run ---------------------------------------------------------------------
 
@@ -180,9 +190,56 @@ if ((status == 0)); then
 	hurl --test --jobs 1 --continue-on-error --fail-with-body \
 		--variable "USERS_URL=${USERS_URL}" \
 		--variable "STAFF_URL=${STAFF_URL}" \
+		--variable "HOTELS_URL=${HOTELS_URL}" \
 		--variable "ADMIN_LOGIN=${ADMIN_LOGIN}" \
 		--variable "ADMIN_PASSWORD=${ADMIN_PASSWORD}" \
 		"$HERE"/staff/*.hurl
+	status=$?
+fi
+if ((status == 0)); then
+	run_sql <<'SQL'
+WITH upd AS (
+	UPDATE accounts a SET balance = a.balance + 10000
+	FROM users u
+	WHERE a.user_id = u.id AND u.email = 'staffread@example.com'
+	RETURNING a.id
+)
+INSERT INTO top_ups (account_id, amount) SELECT id, 10000 FROM upd;
+SQL
+	status=$?
+fi
+if ((status == 0)); then
+	eval "$(python3 -c '
+import datetime
+today = datetime.datetime.now(datetime.timezone.utc).date()
+for name, d in [
+    ("CHECKIN_PAST", -1),
+    ("CHECKIN_TODAY", 0),
+    ("CHECKOUT_TODAY_PLUS2", 2),
+    ("CHECKIN_FUTURE", 10),
+    ("CHECKOUT_FUTURE", 12),
+    ("CHECKIN_OVERLAP", 11),
+    ("CHECKOUT_OVERLAP", 13),
+    ("CHECKOUT_BACKTOBACK", 14),
+]:
+    print(f"{name}={(today + datetime.timedelta(days=d)).isoformat()}")
+')"
+	hurl --test --jobs 1 --continue-on-error --fail-with-body \
+		--variable "USERS_URL=${USERS_URL}" \
+		--variable "STAFF_URL=${STAFF_URL}" \
+		--variable "HOTELS_URL=${HOTELS_URL}" \
+		--variable "BOOKINGS_URL=${BOOKINGS_URL}" \
+		--variable "ADMIN_LOGIN=${ADMIN_LOGIN}" \
+		--variable "ADMIN_PASSWORD=${ADMIN_PASSWORD}" \
+		--variable "CHECKIN_PAST=${CHECKIN_PAST}" \
+		--variable "CHECKIN_TODAY=${CHECKIN_TODAY}" \
+		--variable "CHECKOUT_TODAY_PLUS2=${CHECKOUT_TODAY_PLUS2}" \
+		--variable "CHECKIN_FUTURE=${CHECKIN_FUTURE}" \
+		--variable "CHECKOUT_FUTURE=${CHECKOUT_FUTURE}" \
+		--variable "CHECKIN_OVERLAP=${CHECKIN_OVERLAP}" \
+		--variable "CHECKOUT_OVERLAP=${CHECKOUT_OVERLAP}" \
+		--variable "CHECKOUT_BACKTOBACK=${CHECKOUT_BACKTOBACK}" \
+		"$HERE"/bookings/*.hurl
 	status=$?
 fi
 set -e
