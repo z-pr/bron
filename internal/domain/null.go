@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"unsafe"
 )
 
 type Null[T any] struct {
@@ -30,6 +31,7 @@ func (n Null[T]) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if !n.Valid {
 		return enc.WriteToken(jsontext.Null)
 	}
+
 	return json.MarshalEncode(enc, n.Val)
 }
 
@@ -38,9 +40,11 @@ func (n *Null[T]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		if _, err := dec.ReadToken(); err != nil {
 			return err
 		}
+
 		var zero T
 		n.Val = zero
 		n.Valid = false
+
 		return nil
 	}
 
@@ -48,8 +52,10 @@ func (n *Null[T]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, &v); err != nil {
 		return err
 	}
+
 	n.Val = v
 	n.Valid = true
+
 	return nil
 }
 
@@ -58,6 +64,7 @@ func (n *Null[T]) Scan(src any) error {
 		var zero T
 		n.Val = zero
 		n.Valid = false
+
 		return nil
 	}
 
@@ -65,7 +72,9 @@ func (n *Null[T]) Scan(src any) error {
 		if err := sc.Scan(src); err != nil {
 			return err
 		}
+
 		n.Valid = true
+
 		return nil
 	}
 
@@ -74,24 +83,32 @@ func (n *Null[T]) Scan(src any) error {
 		if err := sn.Scan(src); err != nil {
 			return err
 		}
+
 		n.Val = sn.V
 		n.Valid = sn.Valid
+
 		return nil
 	}
 
 	if tu, ok := any(&n.Val).(encoding.TextUnmarshaler); ok {
 		switch v := src.(type) {
 		case string:
-			if err := tu.UnmarshalText([]byte(v)); err != nil {
+			if err := tu.UnmarshalText(
+				unsafe.Slice(unsafe.StringData(v), len(v)),
+			); err != nil {
 				return err
 			}
+
 			n.Valid = true
+
 			return nil
 		case []byte:
 			if err := tu.UnmarshalText(v); err != nil {
 				return err
 			}
+
 			n.Valid = true
+
 			return nil
 		default:
 			return fmt.Errorf("cannot scan %T into %T", src, n.Val)
@@ -102,8 +119,10 @@ func (n *Null[T]) Scan(src any) error {
 	if err := sn.Scan(src); err != nil {
 		return err
 	}
+
 	n.Val = sn.V
 	n.Valid = sn.Valid
+
 	return nil
 }
 
@@ -125,6 +144,7 @@ func (n Null[T]) Value() (driver.Value, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		return string(b), nil
 	}
 
