@@ -127,6 +127,38 @@ func translate(err error) *Error {
 		return newError(NotFound, "staff_activity_not_found",
 			"Запись активности не найдена.")
 
+	case errors.Is(err, repository.ErrBookingNotFound):
+		return newError(NotFound, "booking_not_found",
+			"Бронирование не найдено.")
+
+	case errors.Is(err, repository.ErrBookingCannotCancel):
+		return newError(Conflict, "booking_cannot_cancel",
+			"Это бронирование нельзя отменить.")
+
+	case errors.Is(err, repository.ErrBookingCannotComplete):
+		return newError(Conflict, "booking_cannot_complete",
+			"Это бронирование нельзя завершить.")
+
+	case errors.Is(err, repository.ErrHotelRoomUnavailable):
+		return newError(Conflict, "hotel_room_unavailable",
+			"Номер или отель сейчас недоступны для бронирования.")
+
+	case errors.Is(err, repository.ErrGuestsExceedCapacity):
+		return newError(Invalid, "guests_exceed_capacity",
+			"Количество гостей превышает вместимость номера.")
+
+	case errors.Is(err, repository.ErrInsufficientFunds):
+		return newError(Conflict, "insufficient_funds",
+			"Недостаточно средств на счёте.")
+
+	case errors.Is(err, repository.ErrRoomAlreadyBooked):
+		return newError(Conflict, "room_already_booked",
+			"Номер уже забронирован на выбранные даты.")
+
+	case errors.Is(err, repository.ErrInvalidBookingDates):
+		return newError(Invalid, "invalid_booking_dates",
+			"Дата выезда должна быть позже даты заезда.")
+
 	case errors.Is(err, ErrInvalidUUIDFormat):
 		return newError(Internal, "internal", internalMessage)
 
