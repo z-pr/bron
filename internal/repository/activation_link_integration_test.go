@@ -165,7 +165,7 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if link.Status != domain.ActivationLinkActivated || link.ActivatedAt == nil {
+	if link.Status != domain.ActivationLinkActivated || !link.ActivatedAt.Valid {
 		t.Fatalf("unexpected activated link: %+v", link)
 	}
 

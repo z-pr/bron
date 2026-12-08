@@ -41,14 +41,13 @@ func TestStaffActivityCreateGetAndFilters(t *testing.T) {
 
 	time.Sleep(5 * time.Millisecond)
 
-	newName := "Grand Hotel 2"
 	a2, err := sar.CreateActivity(h.ctx, domain.StaffActivityCreate{
 		StaffID:    staff1,
 		Action:     domain.ActivityUpdate,
 		EntityType: domain.EntityHotel,
 		EntityID:   hotel1,
 		Details: domain.HotelUpdateDetails{
-			Name: &newName,
+			Name: domain.Some("Grand Hotel 2"),
 		},
 	})
 	if err != nil {
@@ -105,7 +104,7 @@ func TestStaffActivityCreateGetAndFilters(t *testing.T) {
 	}
 
 	byStaff, err := sar.GetActivities(h.ctx, 0, 10, domain.StaffActivityFilter{
-		StaffID: &staff1,
+		StaffID: domain.Some(staff1),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,10 +113,9 @@ func TestStaffActivityCreateGetAndFilters(t *testing.T) {
 		t.Fatalf("byStaff = %+v", byStaff)
 	}
 
-	hotelType := domain.EntityHotel
 	byEntity, err := sar.GetActivities(h.ctx, 0, 10, domain.StaffActivityFilter{
-		EntityType: &hotelType,
-		EntityID:   &hotel1,
+		EntityType: domain.Some(domain.EntityHotel),
+		EntityID:   domain.Some(hotel1),
 		Actions:    []domain.StaffActivityAction{domain.ActivityUpdate},
 	})
 	if err != nil {

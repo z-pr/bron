@@ -13,8 +13,6 @@ import (
 	"github.com/z-pr/bron/internal/domain"
 )
 
-func strPtr(s string) *string { return &s }
-
 func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	h := newHarness(t, liveTTL)
 	hr := NewHotelRepository(h.p)
@@ -48,7 +46,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetHotelByID: %v", err)
 	}
-	if got.ID != h1 || got.Name != "Grand Plaza" || got.Status != domain.HotelActive || got.CreatedBy != nil {
+	if got.ID != h1 || got.Name != "Grand Plaza" || got.Status != domain.HotelActive || got.CreatedBy.Valid {
 		t.Fatalf("unexpected hotel: %+v", got)
 	}
 
@@ -56,7 +54,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetHotelByIDForStaff: %v", err)
 	}
-	if gotStaff.CreatedBy == nil || *gotStaff.CreatedBy != staffID {
+	if !gotStaff.CreatedBy.Valid || gotStaff.CreatedBy.Val != staffID {
 		t.Fatalf("GetHotelByIDForStaff CreatedBy = %v, want %s", gotStaff.CreatedBy, staffID)
 	}
 
@@ -65,7 +63,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	}
 
 	if err := hr.UpdateHotel(h.ctx, h1, domain.HotelUpdate{
-		Name: strPtr("Grand Plaza Updated"),
+		Name: domain.Some("Grand Plaza Updated"),
 	}); err != nil {
 		t.Fatalf("UpdateHotel: %v", err)
 	}
@@ -76,7 +74,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	if updated.Name != "Grand Plaza Updated" || updated.City != "Moscow" || updated.Address != "Tverskaya 1" {
 		t.Fatalf("partial update corrupted fields: %+v", updated)
 	}
-	if err := hr.UpdateHotel(h.ctx, uuid.New(), domain.HotelUpdate{Name: strPtr("X")}); !errors.Is(err, ErrHotelNotFound) {
+	if err := hr.UpdateHotel(h.ctx, uuid.New(), domain.HotelUpdate{Name: domain.Some("X")}); !errors.Is(err, ErrHotelNotFound) {
 		t.Errorf("missing update err = %v, want ErrHotelNotFound", err)
 	}
 
@@ -112,7 +110,7 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	if len(all) != 2 || all[0].ID != h2 || all[1].ID != h1 {
 		t.Fatalf("unexpected all hotels: %+v", all)
 	}
-	if all[0].CreatedBy != nil || all[1].CreatedBy != nil {
+	if all[0].CreatedBy.Valid || all[1].CreatedBy.Valid {
 		t.Fatalf("public GetHotels leaked created_by: %+v", all)
 	}
 
@@ -120,13 +118,13 @@ func TestHotelCRUDStatusAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetHotelsForStaff: %v", err)
 	}
-	if len(allStaff) != 2 || allStaff[0].CreatedBy == nil || *allStaff[0].CreatedBy != staffID {
+	if len(allStaff) != 2 || !allStaff[0].CreatedBy.Valid || allStaff[0].CreatedBy.Val != staffID {
 		t.Fatalf("unexpected GetHotelsForStaff: %+v", allStaff)
 	}
 
 	byCity, err := hr.GetHotels(h.ctx, 0, 10, domain.HotelFilter{
-		Country: strPtr("Russia"),
-		City:    strPtr("Moscow"),
+		Country: domain.Some("Russia"),
+		City:    domain.Some("Moscow"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +194,7 @@ func TestHotelContactsAndRoomClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(contacts) != 2 || contacts[0].CreatedBy != nil {
+	if len(contacts) != 2 || contacts[0].CreatedBy.Valid {
 		t.Fatalf("contacts = %+v", contacts)
 	}
 
@@ -204,7 +202,7 @@ func TestHotelContactsAndRoomClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(staffContacts) != 2 || staffContacts[0].CreatedBy == nil || *staffContacts[0].CreatedBy != staffID {
+	if len(staffContacts) != 2 || !staffContacts[0].CreatedBy.Valid || staffContacts[0].CreatedBy.Val != staffID {
 		t.Fatalf("staffContacts = %+v", staffContacts)
 	}
 
@@ -230,7 +228,7 @@ func TestHotelContactsAndRoomClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(classes) != 1 || classes[0].ID != cls1 || classes[0].CreatedBy != nil {
+	if len(classes) != 1 || classes[0].ID != cls1 || classes[0].CreatedBy.Valid {
 		t.Fatalf("classes = %+v", classes)
 	}
 
@@ -238,7 +236,7 @@ func TestHotelContactsAndRoomClasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(staffClasses) != 1 || staffClasses[0].CreatedBy == nil || *staffClasses[0].CreatedBy != staffID {
+	if len(staffClasses) != 1 || !staffClasses[0].CreatedBy.Valid || staffClasses[0].CreatedBy.Val != staffID {
 		t.Fatalf("staffClasses = %+v", staffClasses)
 	}
 
@@ -333,23 +331,22 @@ func TestHotelRoomsCRUDStatusAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRoomByID: %v", err)
 	}
-	if got.ID != r1 || got.Status != domain.RoomActive || got.MaxPersons != 2 || got.CreatedBy != nil {
+	if got.ID != r1 || got.Status != domain.RoomActive || got.MaxPersons != 2 || got.CreatedBy.Valid {
 		t.Fatalf("unexpected room: %+v", got)
 	}
 	gotStaff, err := hr.GetRoomByIDForStaff(h.ctx, r1, h1)
 	if err != nil {
 		t.Fatalf("GetRoomByIDForStaff: %v", err)
 	}
-	if gotStaff.CreatedBy == nil || *gotStaff.CreatedBy != staffID {
+	if !gotStaff.CreatedBy.Valid || gotStaff.CreatedBy.Val != staffID {
 		t.Fatalf("GetRoomByIDForStaff CreatedBy = %v, want %s", gotStaff.CreatedBy, staffID)
 	}
 	if _, err := hr.GetRoomByID(h.ctx, r1, h2); !errors.Is(err, ErrHotelRoomNotFound) {
 		t.Errorf("wrong hotel GetRoomByID err = %v, want ErrHotelRoomNotFound", err)
 	}
 
-	newPrice := 3500.0
 	if err := hr.UpdateRoom(h.ctx, r1, h1, domain.HotelRoomUpdate{
-		NightPrice: &newPrice,
+		NightPrice: domain.Some(3500.0),
 	}); err != nil {
 		t.Fatalf("UpdateRoom: %v", err)
 	}
@@ -375,7 +372,7 @@ func TestHotelRoomsCRUDStatusAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetHotelRooms: %v", err)
 	}
-	if len(all) != 2 || all[0].ID != r2 || all[1].ID != r1 || all[0].CreatedBy != nil {
+	if len(all) != 2 || all[0].ID != r2 || all[1].ID != r1 || all[0].CreatedBy.Valid {
 		t.Fatalf("unexpected rooms: %+v", all)
 	}
 
@@ -383,18 +380,15 @@ func TestHotelRoomsCRUDStatusAndFiltering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetHotelRoomsForStaff: %v", err)
 	}
-	if len(allStaff) != 2 || allStaff[0].CreatedBy == nil || *allStaff[0].CreatedBy != staffID {
+	if len(allStaff) != 2 || !allStaff[0].CreatedBy.Valid || allStaff[0].CreatedBy.Val != staffID {
 		t.Fatalf("unexpected GetHotelRoomsForStaff: %+v", allStaff)
 	}
 
-	minPersons := int16(3)
-	minPrice := 4000.0
-	maxPrice := 7000.0
 	filtered, err := hr.GetHotelRooms(h.ctx, h1, 0, 10, domain.HotelRoomFilter{
-		ClassID:    &plusID,
-		MinPersons: &minPersons,
-		MinPrice:   &minPrice,
-		MaxPrice:   &maxPrice,
+		ClassID:    domain.Some(plusID),
+		MinPersons: domain.Some(int16(3)),
+		MinPrice:   domain.Some(4000.0),
+		MaxPrice:   domain.Some(7000.0),
 		Statuses:   []domain.RoomStatus{domain.RoomActive},
 	})
 	if err != nil {

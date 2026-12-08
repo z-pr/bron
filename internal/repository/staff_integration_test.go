@@ -54,7 +54,7 @@ func TestStaffCreateGetAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStaffByID: %v", err)
 	}
-	if byID.ID != id || byID.Login != nil || byID.FirstName != "Ivan" || byID.Status != domain.StaffPending {
+	if byID.ID != id || byID.Login.Valid || byID.FirstName != "Ivan" || byID.Status != domain.StaffPending {
 		t.Fatalf("unexpected staff: %+v", byID)
 	}
 
@@ -72,7 +72,7 @@ func TestStaffCreateGetAndConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStaffByLogin: %v", err)
 	}
-	if byLogin.ID != id || byLogin.Login == nil || *byLogin.Login != login {
+	if byLogin.ID != id || !byLogin.Login.Valid || byLogin.Login.Val != login {
 		t.Errorf("got %+v, want id=%v login=%s", byLogin, id, login)
 	}
 
@@ -160,7 +160,7 @@ func TestStaffAdminCredentialsAndPasswordUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStaffMe: %v", err)
 	}
-	if me.ID != adminID || me.Login == nil || *me.Login != adminLogin {
+	if me.ID != adminID || !me.Login.Valid || me.Login.Val != adminLogin {
 		t.Fatalf("unexpected GetStaffMe: %+v", me)
 	}
 

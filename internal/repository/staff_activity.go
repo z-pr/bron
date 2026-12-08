@@ -116,19 +116,13 @@ func (r *StaffActivityRepository) GetActivities(
 		actions = domain.StaffActivityActionsAll
 	}
 
-	var entityType *string
-	if f.EntityType != nil {
-		s := string(*f.EntityType)
-		entityType = &s
-	}
-
 	activities := make([]domain.StaffActivity, 0, limit)
 
 	rows, err := r.p.Query(
 		ctx,
 		query,
 		f.StaffID,
-		entityType,
+		f.EntityType,
 		f.EntityID,
 		actions,
 		offset,

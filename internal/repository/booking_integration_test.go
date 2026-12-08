@@ -110,9 +110,8 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 		t.Fatalf("u1 balance = (%v, %v), want 2900", bal1, err)
 	}
 
-	newPrice := 3000.0
 	if err := hr.UpdateRoom(h.ctx, roomID, got.HotelID, domain.HotelRoomUpdate{
-		NightPrice: &newPrice,
+		NightPrice: domain.Some(3000.0),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +119,8 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 	if err != nil || gotAgain.NightPrice != 1000 {
 		t.Fatalf("night_price snapshot broken: %+v, err=%v", gotAgain, err)
 	}
-	origPrice := 1000.0
 	if err := hr.UpdateRoom(h.ctx, roomID, got.HotelID, domain.HotelRoomUpdate{
-		NightPrice: &origPrice,
+		NightPrice: domain.Some(1000.0),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +273,7 @@ func TestCancelAndCompleteHotelBooking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != domain.BookingCancelled || got.CancelledAt == nil {
+	if got.Status != domain.BookingCancelled || !got.CancelledAt.Valid {
 		t.Fatalf("unexpected cancelled booking: %+v", got)
 	}
 

@@ -65,8 +65,8 @@ func TestGetDeletedCredentialsAndRestoreUser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetUserByIDPurge after restore: %v", err)
 	}
-	if restored.PurgeAt != nil {
-		t.Errorf("PurgeAt = %v, want nil", restored.PurgeAt)
+	if restored.PurgeAt.Valid {
+		t.Errorf("PurgeAt = %v, want invalid", restored.PurgeAt)
 	}
 
 	creds, err := h.r.GetCredentials(h.ctx, user.Email)
