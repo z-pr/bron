@@ -46,6 +46,15 @@ var (
 	ErrHotelRoomNotFound      = errors.New("hotel room not found")
 
 	ErrStaffActivityNotFound = errors.New("staff activity not found")
+
+	ErrBookingNotFound       = errors.New("booking not found")
+	ErrBookingCannotCancel   = errors.New("booking cannot be cancelled")
+	ErrBookingCannotComplete = errors.New("booking cannot be completed")
+	ErrHotelRoomUnavailable  = errors.New("hotel room unavailable")
+	ErrGuestsExceedCapacity  = errors.New("guests exceed room capacity")
+	ErrInsufficientFunds     = errors.New("insufficient funds")
+	ErrRoomAlreadyBooked     = errors.New("room already booked")
+	ErrInvalidBookingDates   = errors.New("invalid booking dates")
 )
 
 const purgeDelay = 15 * 24 * time.Hour
