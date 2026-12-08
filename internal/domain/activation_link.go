@@ -20,9 +20,9 @@ const (
 )
 
 type ActivationLink struct {
-	CreatedAt   time.Time  `json:"created_at"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	ActivatedAt *time.Time `json:"activated_at,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+	ExpiresAt   time.Time       `json:"expires_at"`
+	ActivatedAt Null[time.Time] `json:"activated_at,omitzero"`
 
 	Status ActivationLinkStatus `json:"status"`
 

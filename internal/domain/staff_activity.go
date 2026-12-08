@@ -57,9 +57,9 @@ type StaffActivityCreate struct {
 }
 
 type StaffActivityFilter struct {
-	StaffID    *uuid.UUID
-	EntityType *StaffActivityEntityType
-	EntityID   *uuid.UUID
+	StaffID    Null[uuid.UUID]
+	EntityType Null[StaffActivityEntityType]
+	EntityID   Null[uuid.UUID]
 	Actions    []StaffActivityAction
 }
 
@@ -71,10 +71,10 @@ type HotelCreateDetails struct {
 }
 
 type HotelUpdateDetails struct {
-	Name    *string `json:"name,omitempty"`
-	Country *string `json:"country,omitempty"`
-	City    *string `json:"city,omitempty"`
-	Address *string `json:"address,omitempty"`
+	Name    Null[string] `json:"name,omitzero"`
+	Country Null[string] `json:"country,omitzero"`
+	City    Null[string] `json:"city,omitzero"`
+	Address Null[string] `json:"address,omitzero"`
 }
 
 type HotelStatusDetails struct {
@@ -109,11 +109,11 @@ type HotelRoomCreateDetails struct {
 }
 
 type HotelRoomUpdateDetails struct {
-	ClassID    *uuid.UUID `json:"class_id,omitempty"`
-	Name       *string    `json:"name,omitempty"`
-	MaxPersons *int16     `json:"max_persons,omitempty"`
-	NightPrice *float64   `json:"night_price,omitempty"`
-	HotelID    uuid.UUID  `json:"hotel_id"`
+	ClassID    Null[uuid.UUID] `json:"class_id,omitzero"`
+	Name       Null[string]    `json:"name,omitzero"`
+	MaxPersons Null[int16]     `json:"max_persons,omitzero"`
+	NightPrice Null[float64]   `json:"night_price,omitzero"`
+	HotelID    uuid.UUID       `json:"hotel_id"`
 }
 
 type HotelRoomStatusDetails struct {

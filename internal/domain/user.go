@@ -24,9 +24,9 @@ type User struct {
 }
 
 type UserSafe struct {
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt *time.Time `json:"updated_at"`
-	PurgeAt   *time.Time `json:"purge_at,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt Null[time.Time] `json:"updated_at"`
+	PurgeAt   Null[time.Time] `json:"purge_at,omitzero"`
 
 	Email string `json:"email"`
 	Phone string `json:"phone_number"`
@@ -69,9 +69,9 @@ type UserUpdatePassword struct {
 }
 
 type UserUpdate struct {
-	Email *string `json:"email"`
-	Phone *string `json:"phone_number"`
-	Name  *string `json:"name"`
+	Email Null[string] `json:"email"`
+	Phone Null[string] `json:"phone_number"`
+	Name  Null[string] `json:"name"`
 }
 
 type UserRestoreRequest struct {

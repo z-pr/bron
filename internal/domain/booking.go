@@ -28,9 +28,9 @@ var BookingStatusesAll = []BookingStatus{
 }
 
 type Booking struct {
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	CancelledAt *time.Time `json:"cancelled_at,omitempty"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	CancelledAt Null[time.Time] `json:"cancelled_at,omitzero"`
 
 	Kind   BookingKind   `json:"kind"`
 	Status BookingStatus `json:"status"`

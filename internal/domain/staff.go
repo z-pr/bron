@@ -17,8 +17,8 @@ type StaffSafe struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	Login    *string `json:"login"`
-	LastName *string `json:"last_name"`
+	Login    Null[string] `json:"login"`
+	LastName Null[string] `json:"last_name"`
 
 	Status StaffKind `json:"status"`
 
@@ -40,7 +40,7 @@ const (
 type StaffCreate struct {
 	Login        string
 	FirstName    string
-	LastName     *string
+	LastName     Null[string]
 	PasswordHash string
 }
 

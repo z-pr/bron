@@ -45,7 +45,7 @@ type Hotel struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	Status HotelStatus `json:"status"`
 
@@ -66,22 +66,22 @@ type HotelCreate struct {
 }
 
 type HotelUpdate struct {
-	Name    *string `json:"name"`
-	Country *string `json:"country"`
-	City    *string `json:"city"`
-	Address *string `json:"address"`
+	Name    Null[string] `json:"name"`
+	Country Null[string] `json:"country"`
+	City    Null[string] `json:"city"`
+	Address Null[string] `json:"address"`
 }
 
 type HotelFilter struct {
-	Country  *string
-	City     *string
+	Country  Null[string]
+	City     Null[string]
 	Statuses []HotelStatus
 }
 
 type HotelContact struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	Kind  HotelContactKind `json:"kind"`
 	Value string           `json:"value"`
@@ -100,7 +100,7 @@ type HotelContactCreate struct {
 type HotelRoomClass struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	Name string `json:"name"`
 
@@ -112,7 +112,7 @@ type HotelRoom struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	Status RoomStatus `json:"status"`
 
@@ -136,16 +136,16 @@ type HotelRoomCreate struct {
 }
 
 type HotelRoomUpdate struct {
-	ClassID    *uuid.UUID `json:"class_id"`
-	Name       *string    `json:"name"`
-	MaxPersons *int16     `json:"max_persons"`
-	NightPrice *float64   `json:"night_price"`
+	ClassID    Null[uuid.UUID] `json:"class_id"`
+	Name       Null[string]    `json:"name"`
+	MaxPersons Null[int16]     `json:"max_persons"`
+	NightPrice Null[float64]   `json:"night_price"`
 }
 
 type HotelRoomFilter struct {
-	ClassID    *uuid.UUID
-	MinPersons *int16
-	MinPrice   *float64
-	MaxPrice   *float64
+	ClassID    Null[uuid.UUID]
+	MinPersons Null[int16]
+	MinPrice   Null[float64]
+	MaxPrice   Null[float64]
 	Statuses   []RoomStatus
 }
