@@ -9,8 +9,13 @@ import (
 )
 
 type StaffActivityRepository interface {
-	CreateActivity(context.Context, domain.StaffActivityCreate) (uuid.UUID, error)
+	CreateActivity(
+		context.Context,
+		domain.StaffActivityCreate,
+	) (uuid.UUID, error)
+
 	GetActivityByID(context.Context, uuid.UUID) (domain.StaffActivity, error)
+
 	GetActivities(
 		context.Context,
 		uint64,

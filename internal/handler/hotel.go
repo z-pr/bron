@@ -18,12 +18,14 @@ type HotelService interface {
 		uuid.UUID,
 		domain.HotelCreate,
 	) (uuid.UUID, error)
+
 	UpdateHotel(
 		context.Context,
 		uuid.UUID,
 		uuid.UUID,
 		domain.HotelUpdate,
 	) error
+
 	GetHotelByID(context.Context, uuid.UUID) (domain.Hotel, error)
 	GetHotelByIDForStaff(context.Context, uuid.UUID) (domain.Hotel, error)
 
@@ -33,6 +35,7 @@ type HotelService interface {
 		uint64,
 		domain.HotelFilter,
 	) ([]domain.Hotel, error)
+
 	GetHotelsForStaff(
 		context.Context,
 		uint64,
@@ -54,10 +57,12 @@ type HotelService interface {
 	) (uuid.UUID, error)
 
 	GetHotelContacts(context.Context, uuid.UUID) ([]domain.HotelContact, error)
+
 	GetHotelContactsForStaff(
 		context.Context,
 		uuid.UUID,
 	) ([]domain.HotelContact, error)
+
 	DeleteHotelContact(
 		context.Context,
 		uuid.UUID,
@@ -71,11 +76,14 @@ type HotelService interface {
 		uuid.UUID,
 		string,
 	) (uuid.UUID, error)
+
 	GetRoomClasses(context.Context, uuid.UUID) ([]domain.HotelRoomClass, error)
+
 	GetRoomClassesForStaff(
 		context.Context,
 		uuid.UUID,
 	) ([]domain.HotelRoomClass, error)
+
 	DeleteRoomClass(
 		context.Context,
 		uuid.UUID,
@@ -483,7 +491,12 @@ func setHotelStatus(s HotelService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.SetHotelStatus(ctx, actorID, hotelID, req.Status); err != nil {
+		if err := s.SetHotelStatus(
+			ctx,
+			actorID,
+			hotelID,
+			req.Status,
+		); err != nil {
 			writeError(w, r, err)
 			return
 		}
