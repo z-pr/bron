@@ -11,18 +11,21 @@ type RefundRepository interface {
 	GetUserRefund(context.Context, uuid.UUID, uuid.UUID) (domain.Refund, error)
 	GetRefund(context.Context, uuid.UUID) (domain.Refund, error)
 	GetRefundByBookingID(context.Context, uuid.UUID) (domain.Refund, error)
+
 	GetRefundsByUserID(
 		context.Context,
 		uuid.UUID,
 		uint64,
 		uint64,
 	) ([]domain.Refund, error)
+
 	GetRefundsByAccountID(
 		context.Context,
 		uuid.UUID,
 		uint64,
 		uint64,
 	) ([]domain.Refund, error)
+
 	GetRefunds(context.Context, uint64, uint64) ([]domain.Refund, error)
 }
 

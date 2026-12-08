@@ -28,7 +28,9 @@ type TopUp struct {
 
 type Refund struct {
 	CreatedAt time.Time `json:"created_at"`
-	Amount    float64   `json:"amount"`
+
+	Amount float64 `json:"amount"`
+
 	ID        uuid.UUID `json:"id"`
 	BookingID uuid.UUID `json:"booking_id"`
 	AccountID uuid.UUID `json:"account_id"`

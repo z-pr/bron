@@ -1,3 +1,4 @@
+// Package app
 package app
 
 import (
@@ -80,7 +81,9 @@ func Run() error {
 		cfg.RefreshSecret,
 		cfg.AccessTTL,
 	)
+
 	us := service.NewUserService(&ur)
+
 	sas := service.NewStaffAuthService(
 		&sr,
 		&ur,
@@ -88,12 +91,14 @@ func Run() error {
 		cfg.RefreshSecret,
 		cfg.AccessTTL,
 	)
+
 	ss := service.NewStaffService(
 		&sr,
 		&alr,
 		staffActivationLinkTTL,
 		cfg.LinkSecret,
 	)
+
 	als := service.NewActivationLinkService(
 		&alr,
 		&ur,
@@ -103,6 +108,7 @@ func Run() error {
 		cfg.RefreshSecret,
 		cfg.AccessTTL,
 	)
+
 	act := service.NewStaffActivityService(&sar)
 	hs := service.NewHotelService(&hr, &act)
 	hrs := service.NewHotelRoomService(&hr, &act)
@@ -132,6 +138,7 @@ func Run() error {
 		if err := s.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("shutdown: %w", err)
 		}
+
 		return nil
 
 	case err := <-errCh:

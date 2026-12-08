@@ -1,3 +1,4 @@
+// Package config
 package config
 
 import (
@@ -28,29 +29,30 @@ const (
 )
 
 type Config struct {
-	Addr string
-
-	AccessSecret  string
-	RefreshSecret string
-	LinkSecret    string
-
 	DBHost     string
 	DBPort     string
 	DBUser     string
 	DBName     string
 	DBPassword string
 
-	RedisAddr     string
 	RedisPassword string
-	RedisDB       int
+	RedisAddr     string
+
+	RefreshSecret string
+	AccessSecret  string
+	LinkSecret    string
+
+	Addr string
+
+	AdminPassword string
+	AdminLogin    string
 
 	LogLevel  string
 	LogFormat string
 
 	RateLimit int
 
-	AdminLogin    string
-	AdminPassword string
+	RedisDB int
 
 	AccessTTL  time.Duration
 	RefreshTTL time.Duration
@@ -95,7 +97,6 @@ func envOr(key, fallback string) string {
 }
 
 func Load() (Config, error) {
-
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Config{}, err
 	}
@@ -181,7 +182,9 @@ func Load() (Config, error) {
 	if rawDB := os.Getenv("REDIS_DB"); rawDB != "" {
 		db, err := strconv.Atoi(rawDB)
 		if err != nil || db < 0 {
-			return Config{}, fmt.Errorf("REDIS_DB must be a non-negative integer")
+			return Config{}, fmt.Errorf(
+				"REDIS_DB must be a non-negative integer",
+			)
 		}
 		c.RedisDB = db
 	}

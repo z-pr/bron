@@ -135,11 +135,13 @@ func (r *RefundRepository) getRefunds(
 		rows pgx.Rows
 		err  error
 	)
+
 	if filterID != nil {
 		rows, err = r.p.Query(ctx, query, *filterID, offset, limit)
 	} else {
 		rows, err = r.p.Query(ctx, query, offset, limit)
 	}
+
 	if err != nil {
 		return nil, err
 	}
