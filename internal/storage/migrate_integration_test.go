@@ -18,6 +18,7 @@ var expectedTables = []string{
 	"activation_links", "revoked_jtis",
 	"hotels", "hotel_contacts", "hotel_room_classes", "hotel_rooms",
 	"staff_activities",
+	"bookings", "hotel_bookings",
 }
 
 var expectedConstraints = []string{
@@ -65,6 +66,18 @@ var expectedConstraints = []string{
 	"ck_staff_activities_details",
 	"ck_staff_activated_login",
 	"ck_staff_activated_password_hash",
+	"uq_bookings_id_kind",
+	"ck_bookings_kind",
+	"ck_bookings_status",
+	"ck_bookings_total_price",
+	"ck_bookings_service_fee",
+	"ck_bookings_cancelled",
+	"ck_hotel_bookings_kind",
+	"fk_hotel_bookings_booking",
+	"ck_hotel_bookings_dates",
+	"ck_hotel_bookings_guests",
+	"ck_hotel_bookings_night_price",
+	"ex_hotel_bookings_room_dates",
 }
 
 var expectedIndexes = []string{
@@ -82,9 +95,12 @@ var expectedIndexes = []string{
 	"idx_hotel_rooms_hotel_status",
 	"idx_staff_activities_staff_id",
 	"idx_staff_activities_entity_id",
+	"idx_bookings_user_id",
+	"idx_bookings_status",
+	"idx_hotel_bookings_room_dates",
 }
 
-const headVersion int64 = 8
+const headVersion int64 = 9
 
 var droppedAfterVersionTwo = []string{"idx_sessions_user_created"}
 
