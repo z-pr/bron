@@ -72,6 +72,14 @@ func (f *fakeStaffRepo) CreateStaff(
 	return f.createID, f.createErr
 }
 
+func (f *fakeStaffRepo) GetStaffMe(
+	context.Context,
+	uuid.UUID,
+) (domain.StaffSafe, error) {
+	f.calls = append(f.calls, "GetStaffMe")
+	return f.staff, f.getErr
+}
+
 func (f *fakeStaffRepo) GetStaffByID(
 	context.Context,
 	uuid.UUID,
@@ -255,8 +263,9 @@ func TestStaffServiceCreateStaffErrors(t *testing.T) {
 
 func TestStaffServiceUpdatePasswordAndDelegation(t *testing.T) {
 	id := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
+	mgrLogin := "mgr"
 	repo := &fakeStaffRepo{
-		staff: domain.StaffSafe{ID: id, Login: "mgr"},
+		staff: domain.StaffSafe{ID: id, Login: &mgrLogin},
 		list:  []domain.StaffSafe{{ID: id}},
 		creds: domain.StaffCredentials{ID: id},
 	}
@@ -273,6 +282,9 @@ func TestStaffServiceUpdatePasswordAndDelegation(t *testing.T) {
 		t.Fatalf("hash verification failed: ok=%v err=%v", ok, err)
 	}
 
+	if got, err := s.GetStaffMe(context.Background(), id); err != nil || got.ID != id {
+		t.Fatalf("GetStaffMe = %+v, %v", got, err)
+	}
 	if got, err := s.GetStaffByID(context.Background(), id); err != nil || got.ID != id {
 		t.Fatalf("GetStaffByID = %+v, %v", got, err)
 	}

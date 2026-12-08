@@ -16,6 +16,7 @@ type StaffRepository interface {
 
 	CreateStaff(context.Context, pgx.Tx, domain.StaffCreate) (uuid.UUID, error)
 
+	GetStaffMe(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByID(context.Context, uuid.UUID) (domain.StaffSafe, error)
 	GetStaffByLogin(context.Context, string) (domain.StaffSafe, error)
 	GetStaff(
@@ -108,6 +109,13 @@ func (s *StaffService) CreateStaff(
 		LinkID: linkID,
 		Secret: secret,
 	}, nil
+}
+
+func (s *StaffService) GetStaffMe(
+	ctx context.Context,
+	id uuid.UUID,
+) (domain.StaffSafe, error) {
+	return s.r.GetStaffMe(ctx, id)
 }
 
 func (s *StaffService) GetStaffByID(
