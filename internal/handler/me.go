@@ -17,7 +17,12 @@ type MeService interface {
 	UpdateUserPurge(context.Context, uuid.UUID, domain.UserUpdate) error
 	DeleteUserPurge(context.Context, uuid.UUID) error
 
-	GetSession(context.Context, uuid.UUID, uuid.UUID) (domain.SessionList, error)
+	GetSession(
+		context.Context,
+		uuid.UUID,
+		uuid.UUID,
+	) (domain.SessionList, error)
+
 	GetUserSessionsPurge(
 		context.Context,
 		uuid.UUID,
@@ -33,6 +38,7 @@ func RegisterMeHandler(
 ) {
 	r.Route("/me", func(r chi.Router) {
 		r.Use(router.Auth(accessSecret))
+		r.Use(router.RequireRole(domain.RoleUser))
 
 		r.Get("/", getMe(s))
 		r.Put("/", updateMe(s))
@@ -44,7 +50,6 @@ func RegisterMeHandler(
 
 		r.Route("/sessions", func(r chi.Router) {
 			r.Get("/", getSessions(s))
-
 		})
 	})
 }

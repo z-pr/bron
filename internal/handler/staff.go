@@ -121,7 +121,10 @@ func RegisterStaffHandler(
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", staffLogin(auth))
 		r.Post("/refresh", staffRefresh(auth))
-		r.With(router.Auth(accessSecret)).Get("/logout", staffLogout(auth))
+		r.With(
+			router.Auth(accessSecret),
+			router.RequireRole(domain.RoleAdmin, domain.RoleManager),
+		).Get("/logout", staffLogout(auth))
 	})
 
 	r.Group(func(r chi.Router) {

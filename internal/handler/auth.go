@@ -60,7 +60,10 @@ func RegisterAuthHandler(
 		r.Post("/refresh", refresh(s))
 		r.Post("/restore", restore(s))
 
-		r.With(router.Auth(accessSecret)).Get("/logout", logout(s))
+		r.With(
+			router.Auth(accessSecret),
+			router.RequireRole(domain.RoleUser),
+		).Get("/logout", logout(s))
 	})
 }
 
