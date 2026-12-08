@@ -1,0 +1,10 @@
+.git
+.env
+.qwen
+.golangci.yml
+build
+test
+*.md
+Dockerfile
+docker-compose.yml
+Makefile
