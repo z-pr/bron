@@ -1,3 +1,4 @@
+// Package logger
 package logger
 
 import (
@@ -46,11 +47,14 @@ func Init(level, format string) (*slog.Logger, error) {
 			if a.Value.Kind() != slog.KindAny {
 				return a
 			}
+
 			src, ok := a.Value.Any().(*slog.Source)
 			if !ok {
 				return a
 			}
+
 			a.Value = slog.StringValue(shortSource(src))
+
 			return a
 		},
 	}

@@ -31,7 +31,9 @@ type MeService interface {
 	) ([]domain.SessionList, error)
 
 	GetUserAccount(context.Context, uuid.UUID) (domain.AccountSafe, error)
+
 	GetUserTopUp(context.Context, uuid.UUID, uuid.UUID) (domain.TopUp, error)
+
 	GetTopUpsByUserID(
 		context.Context,
 		uuid.UUID,
