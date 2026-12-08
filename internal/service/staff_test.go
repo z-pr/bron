@@ -263,9 +263,8 @@ func TestStaffServiceCreateStaffErrors(t *testing.T) {
 
 func TestStaffServiceUpdatePasswordAndDelegation(t *testing.T) {
 	id := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
-	mgrLogin := "mgr"
 	repo := &fakeStaffRepo{
-		staff: domain.StaffSafe{ID: id, Login: &mgrLogin},
+		staff: domain.StaffSafe{ID: id, Login: domain.Some("mgr")},
 		list:  []domain.StaffSafe{{ID: id}},
 		creds: domain.StaffCredentials{ID: id},
 	}

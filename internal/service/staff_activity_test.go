@@ -309,9 +309,8 @@ func TestHotelServiceRecordsActivities(t *testing.T) {
 		t.Fatalf("CreatedBy = %s, want %s", repo.gotCreate.CreatedBy, actorID)
 	}
 
-	newName := "Grand 2"
 	if err := svc.UpdateHotel(ctx, actorID, hotelID, domain.HotelUpdate{
-		Name: &newName,
+		Name: domain.Some("Grand 2"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +352,7 @@ func TestHotelServiceRecordsActivities(t *testing.T) {
 		},
 		{
 			StaffID: actorID, Action: domain.ActivityUpdate, EntityType: domain.EntityHotel, EntityID: hotelID,
-			Details: domain.HotelUpdateDetails{Name: &newName},
+			Details: domain.HotelUpdateDetails{Name: domain.Some("Grand 2")},
 		},
 		{
 			StaffID: actorID, Action: domain.ActivityStatusChange, EntityType: domain.EntityHotel, EntityID: hotelID,
@@ -383,7 +382,7 @@ func TestHotelServiceRecordsActivities(t *testing.T) {
 
 	repo.updateErr = errors.New("boom")
 	rec.recorded = nil
-	if err := svc.UpdateHotel(ctx, actorID, hotelID, domain.HotelUpdate{Name: &newName}); err == nil {
+	if err := svc.UpdateHotel(ctx, actorID, hotelID, domain.HotelUpdate{Name: domain.Some("Grand 2")}); err == nil {
 		t.Fatal("expected error")
 	}
 	if len(rec.recorded) != 0 {
@@ -416,9 +415,8 @@ func TestHotelRoomServiceRecordsActivities(t *testing.T) {
 		t.Fatalf("CreatedBy = %s, want %s", repo.gotCreate.CreatedBy, actorID)
 	}
 
-	price := 5000.0
 	if err := svc.UpdateRoom(ctx, actorID, roomID, hotelID, domain.HotelRoomUpdate{
-		NightPrice: &price,
+		NightPrice: domain.Some(5000.0),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +434,7 @@ func TestHotelRoomServiceRecordsActivities(t *testing.T) {
 		},
 		{
 			StaffID: actorID, Action: domain.ActivityUpdate, EntityType: domain.EntityHotelRoom, EntityID: roomID,
-			Details: domain.HotelRoomUpdateDetails{HotelID: hotelID, NightPrice: &price},
+			Details: domain.HotelRoomUpdateDetails{HotelID: hotelID, NightPrice: domain.Some(5000.0)},
 		},
 		{
 			StaffID: actorID, Action: domain.ActivityStatusChange, EntityType: domain.EntityHotelRoom, EntityID: roomID,

@@ -173,20 +173,20 @@ func TestUpdateUserPurgePassesValuesThrough(t *testing.T) {
 	name := "Анна"
 
 	err := s.UpdateUserPurge(context.Background(), userID, domain.UserUpdate{
-		Email: &email, Phone: &phone, Name: &name,
+		Email: domain.Some(email), Phone: domain.Some(phone), Name: domain.Some(name),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	got := repo.gotUpdate
-	if got.Email == nil || *got.Email != email {
+	if !got.Email.Valid || got.Email.Val != email {
 		t.Errorf("email = %v, want %q", got.Email, email)
 	}
-	if got.Phone == nil || *got.Phone != phone {
+	if !got.Phone.Valid || got.Phone.Val != phone {
 		t.Errorf("phone = %v, want %q", got.Phone, phone)
 	}
-	if got.Name == nil || *got.Name != name {
+	if !got.Name.Valid || got.Name.Val != name {
 		t.Errorf("name = %v, want %q", got.Name, name)
 	}
 }
@@ -195,15 +195,14 @@ func TestUpdateUserPurgeLeavesAbsentFieldsNil(t *testing.T) {
 	repo := &fakeUser{}
 	s := NewUserService(repo)
 
-	name := "Анна"
 	if err := s.UpdateUserPurge(
 		context.Background(),
 		userID,
-		domain.UserUpdate{Name: &name},
+		domain.UserUpdate{Name: domain.Some("Анна")},
 	); err != nil {
 		t.Fatal(err)
 	}
-	if repo.gotUpdate.Email != nil || repo.gotUpdate.Phone != nil {
+	if repo.gotUpdate.Email.Valid || repo.gotUpdate.Phone.Valid {
 		t.Fatalf("absent fields were filled in: %+v", repo.gotUpdate)
 	}
 }
