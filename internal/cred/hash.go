@@ -41,11 +41,11 @@ func VerifyRefreshToken(token, secret, hash string) (bool, error) {
 }
 
 var DefaultParams = Params{
-	Memory:      128 * 1024,
-	Iterations:  4,
-	Parallelism: 2,
-	SaltLength:  25,
-	KeyLength:   25,
+	Memory:      19 * 1024,
+	Iterations:  2,
+	Parallelism: 1,
+	SaltLength:  16,
+	KeyLength:   32,
 }
 
 type Params struct {
