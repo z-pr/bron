@@ -7,7 +7,6 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/repository"
 )
@@ -20,7 +19,6 @@ type fakeAdmin struct {
 	gotLogin     string
 	gotFirstName string
 	gotHash      string
-	updatedHash  string
 	calls        []string
 }
 
@@ -39,12 +37,6 @@ func (f *fakeAdmin) CreateAdmin(_ context.Context, c domain.StaffCreate) (uuid.U
 	f.calls = append(f.calls, "CreateAdmin")
 	f.gotLogin, f.gotFirstName, f.gotHash = c.Login, c.FirstName, c.PasswordHash
 	return f.createID, nil
-}
-
-func (f *fakeAdmin) UpdateStaffPassword(_ context.Context, _ uuid.UUID, hash string) error {
-	f.calls = append(f.calls, "UpdateStaffPassword")
-	f.updatedHash = hash
-	return nil
 }
 
 const adminPass = "longenoughpassword"
@@ -92,7 +84,7 @@ func TestEnsureAdminIsSilentWhenNothingDiffers(t *testing.T) {
 	}
 }
 
-func TestEnsureAdminRehashesOnPasswordChange(t *testing.T) {
+func TestEnsureAdminDoesNotOverwriteExistingPassword(t *testing.T) {
 	repo := &fakeAdmin{existing: &domain.StaffCredentials{
 		ID:           uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642"),
 		PasswordHash: hashOf(t, "someOldPassword1"),
@@ -102,19 +94,11 @@ func TestEnsureAdminRehashesOnPasswordChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !changed {
-		t.Error("want changed=true after a password rotation")
+	if changed {
+		t.Error("an existing admin password must not be overwritten")
 	}
-	if repo.updatedHash == "" || repo.updatedHash == adminPass {
-		t.Errorf("stored hash = %q", repo.updatedHash)
-	}
-
-	ok, err := cred.CompareHashAndPassword(repo.updatedHash, adminPass)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Error("the new hash does not match the environment password")
+	if len(repo.calls) != 1 || repo.calls[0] != "GetStaffCredentials" {
+		t.Fatalf("calls = %v, want only GetStaffCredentials", repo.calls)
 	}
 }
 

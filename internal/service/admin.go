@@ -18,7 +18,6 @@ type AdminRepository interface {
 	) (domain.StaffCredentials, error)
 
 	CreateAdmin(context.Context, domain.StaffCreate) (uuid.UUID, error)
-	UpdateStaffPassword(context.Context, uuid.UUID, string) error
 }
 
 func EnsureAdmin(
@@ -30,7 +29,7 @@ func EnsureAdmin(
 		return false, nil
 	}
 
-	staff, err := r.GetStaffCredentials(ctx, login)
+	_, err := r.GetStaffCredentials(ctx, login)
 	switch {
 	case errors.Is(err, repository.ErrStaffNotFound):
 		hash, err := cred.GenerateHash(password, &cred.DefaultParams)
@@ -52,27 +51,5 @@ func EnsureAdmin(
 		return false, err
 	}
 
-	ok, err := cred.CompareHashAndPassword(staff.PasswordHash, password)
-	if err != nil {
-		return false, err
-	}
-
-	if ok {
-		return false, nil
-	}
-
-	hash, err := cred.GenerateHash(password, &cred.DefaultParams)
-	if err != nil {
-		return false, err
-	}
-
-	if err := r.UpdateStaffPassword(
-		ctx,
-		staff.ID,
-		unsafe.String(unsafe.SliceData(hash), len(hash)),
-	); err != nil {
-		return false, err
-	}
-
-	return true, nil
+	return false, nil
 }
