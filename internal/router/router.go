@@ -69,7 +69,9 @@ func New(rateLimitPerMinute int) *chi.Mux {
 		rateLimitPerMinute,
 		time.Minute,
 		func(r *http.Request) (string, error) {
-			return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
+			return httprate.CanonicalizeIP(
+				middleware.GetClientIP(r.Context()),
+			), nil
 		},
 	)
 

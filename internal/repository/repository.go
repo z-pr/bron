@@ -65,5 +65,6 @@ func mapErr(err error, notFound error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFound
 	}
+
 	return err
 }

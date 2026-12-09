@@ -39,28 +39,33 @@ var StaffActivityEntityTypesAll = []StaffActivityEntityType{
 }
 
 type StaffActivity struct {
-	CreatedAt  time.Time               `json:"created_at"`
-	Details    jsontext.Value          `json:"details"`
+	CreatedAt time.Time `json:"created_at"`
+
 	Action     StaffActivityAction     `json:"action"`
 	EntityType StaffActivityEntityType `json:"entity_type"`
-	ID         uuid.UUID               `json:"id"`
-	StaffID    uuid.UUID               `json:"staff_id"`
-	EntityID   uuid.UUID               `json:"entity_id"`
+	Details    jsontext.Value          `json:"details"`
+
+	ID       uuid.UUID `json:"id"`
+	StaffID  uuid.UUID `json:"staff_id"`
+	EntityID uuid.UUID `json:"entity_id"`
 }
 
 type StaffActivityCreate struct {
 	Details    any
 	Action     StaffActivityAction
 	EntityType StaffActivityEntityType
-	StaffID    uuid.UUID
-	EntityID   uuid.UUID
+
+	StaffID  uuid.UUID
+	EntityID uuid.UUID
 }
 
 type StaffActivityFilter struct {
-	StaffID    Null[uuid.UUID]
 	EntityType Null[StaffActivityEntityType]
-	EntityID   Null[uuid.UUID]
-	Actions    []StaffActivityAction
+
+	Actions []StaffActivityAction
+
+	StaffID  Null[uuid.UUID]
+	EntityID Null[uuid.UUID]
 }
 
 type HotelCreateDetails struct {
@@ -82,9 +87,10 @@ type HotelStatusDetails struct {
 }
 
 type HotelContactCreateDetails struct {
-	Kind    HotelContactKind `json:"kind"`
-	Value   string           `json:"value"`
-	HotelID uuid.UUID        `json:"hotel_id"`
+	Kind  HotelContactKind `json:"kind"`
+	Value string           `json:"value"`
+
+	HotelID uuid.UUID `json:"hotel_id"`
 }
 
 type HotelContactDeleteDetails struct {
@@ -101,19 +107,21 @@ type HotelRoomClassDeleteDetails struct {
 }
 
 type HotelRoomCreateDetails struct {
-	Name       string    `json:"name"`
-	NightPrice float64   `json:"night_price"`
-	MaxPersons int16     `json:"max_persons"`
-	HotelID    uuid.UUID `json:"hotel_id"`
-	ClassID    uuid.UUID `json:"class_id"`
+	Name       string  `json:"name"`
+	NightPrice float64 `json:"night_price"`
+	MaxPersons int16   `json:"max_persons"`
+
+	HotelID uuid.UUID `json:"hotel_id"`
+	ClassID uuid.UUID `json:"class_id"`
 }
 
 type HotelRoomUpdateDetails struct {
-	ClassID    Null[uuid.UUID] `json:"class_id,omitzero"`
 	Name       Null[string]    `json:"name,omitzero"`
-	MaxPersons Null[int16]     `json:"max_persons,omitzero"`
 	NightPrice Null[float64]   `json:"night_price,omitzero"`
-	HotelID    uuid.UUID       `json:"hotel_id"`
+	MaxPersons Null[int16]     `json:"max_persons,omitzero"`
+	ClassID    Null[uuid.UUID] `json:"class_id,omitzero"`
+
+	HotelID uuid.UUID `json:"hotel_id"`
 }
 
 type HotelRoomStatusDetails struct {

@@ -1,5 +1,5 @@
 addr = ":4489"
-pprof_addr = "127.0.0.1:6060"
+# pprof_addr = "127.0.0.1:6060"
 
 access_env_key = "ACCESS_SECRET"
 refresh_env_key = "REFRESH_SECRET"

@@ -13,8 +13,9 @@ type Account struct {
 }
 
 type AccountSafe struct {
-	Balance float64   `json:"balance"`
-	ID      uuid.UUID `json:"id"`
+	Balance float64 `json:"balance"`
+
+	ID uuid.UUID `json:"id"`
 }
 
 type TopUp struct {

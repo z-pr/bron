@@ -45,8 +45,6 @@ type Hotel struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
-
 	Status HotelStatus `json:"status"`
 
 	Name    string `json:"name"`
@@ -54,14 +52,17 @@ type Hotel struct {
 	City    string `json:"city"`
 	Address string `json:"address"`
 
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
+
 	ID uuid.UUID `json:"id"`
 }
 
 type HotelCreate struct {
-	Name      string
-	Country   string
-	City      string
-	Address   string
+	Name    string
+	Country string
+	City    string
+	Address string
+
 	CreatedBy uuid.UUID
 }
 
@@ -81,18 +82,21 @@ type HotelFilter struct {
 type HotelContact struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
+	Kind HotelContactKind `json:"kind"`
 
-	Kind  HotelContactKind `json:"kind"`
-	Value string           `json:"value"`
+	Value string `json:"value"`
+
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	ID      uuid.UUID `json:"id"`
 	HotelID uuid.UUID `json:"hotel_id"`
 }
 
 type HotelContactCreate struct {
-	Kind      HotelContactKind
-	Value     string
+	Kind HotelContactKind
+
+	Value string
+
 	HotelID   uuid.UUID
 	CreatedBy uuid.UUID
 }
@@ -100,9 +104,9 @@ type HotelContactCreate struct {
 type HotelRoomClass struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
-
 	Name string `json:"name"`
+
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	ID      uuid.UUID `json:"id"`
 	HotelID uuid.UUID `json:"hotel_id"`
@@ -112,14 +116,13 @@ type HotelRoom struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
-
 	Status RoomStatus `json:"status"`
 
-	Name string `json:"name"`
-
+	Name       string  `json:"name"`
 	NightPrice float64 `json:"night_price"`
 	MaxPersons int16   `json:"max_persons"`
+
+	CreatedBy Null[uuid.UUID] `json:"created_by,omitzero"`
 
 	ID      uuid.UUID `json:"id"`
 	HotelID uuid.UUID `json:"hotel_id"`
@@ -130,22 +133,24 @@ type HotelRoomCreate struct {
 	Name       string
 	NightPrice float64
 	MaxPersons int16
-	HotelID    uuid.UUID
-	ClassID    uuid.UUID
-	CreatedBy  uuid.UUID
+
+	HotelID   uuid.UUID
+	ClassID   uuid.UUID
+	CreatedBy uuid.UUID
 }
 
 type HotelRoomUpdate struct {
-	ClassID    Null[uuid.UUID] `json:"class_id"`
 	Name       Null[string]    `json:"name"`
-	MaxPersons Null[int16]     `json:"max_persons"`
 	NightPrice Null[float64]   `json:"night_price"`
+	MaxPersons Null[int16]     `json:"max_persons"`
+	ClassID    Null[uuid.UUID] `json:"class_id"`
 }
 
 type HotelRoomFilter struct {
-	ClassID    Null[uuid.UUID]
-	MinPersons Null[int16]
+	Statuses []RoomStatus
+
 	MinPrice   Null[float64]
 	MaxPrice   Null[float64]
-	Statuses   []RoomStatus
+	MinPersons Null[int16]
+	ClassID    Null[uuid.UUID]
 }

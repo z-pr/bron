@@ -47,14 +47,21 @@ func Container() (*pgxpool.Pool, func() error, error) {
 		),
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("start %s container: %w", PostgresImage, err)
+		return nil, nil, fmt.Errorf(
+			"start %s container: %w",
+			PostgresImage,
+			err,
+		)
 	}
 
 	stop := func() error { return testcontainers.TerminateContainer(c) }
 
 	url, err := c.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("connection string: %w", err), stop())
+		return nil, nil, errors.Join(
+			fmt.Errorf("connection string: %w", err),
+			stop(),
+		)
 	}
 
 	dialCtx, cancel := context.WithTimeout(ctx, poolDialTimeout)
@@ -94,7 +101,10 @@ func ContainerDB(t *testing.T) *pgxpool.Pool {
 }
 
 func ResetTables(ctx context.Context, p *pgxpool.Pool) error {
-	query := "TRUNCATE " + strings.Join(truncateTables, ", ") + " RESTART IDENTITY CASCADE"
+	query := "TRUNCATE " + strings.Join(
+		truncateTables,
+		", ",
+	) + " RESTART IDENTITY CASCADE"
 
 	if _, err := p.Exec(ctx, query); err != nil {
 		return fmt.Errorf("reset: %w", err)
