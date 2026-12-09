@@ -542,3 +542,50 @@ func TestPasswordChangeReportsADeletedClient(t *testing.T) {
 		t.Errorf("error text = %q, want the bare sentinel", err.Error())
 	}
 }
+
+func TestDeleteExpiredSessions(t *testing.T) {
+	h := newHarness(t, liveTTL)
+	owner := h.client(t)
+
+	recentTok := testutil.UniqueToken("recent-expired")
+	if err := h.r.CreateSession(h.ctx, owner, recentTok, netip.MustParseAddr("192.0.2.1")); err != nil {
+		t.Fatal(err)
+	}
+
+	oldTok := testutil.UniqueToken("old-expired")
+	if err := h.r.CreateSession(h.ctx, owner, oldTok, netip.MustParseAddr("192.0.2.2")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE sessions SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE token_hash = $1",
+		recentTok,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE sessions SET created_at = now() - interval '12 days', expires_at = now() - interval '11 days' WHERE token_hash = $1",
+		oldTok,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	affected, err := h.r.DeleteExpiredSessions(h.ctx, 10*24*time.Hour)
+	if err != nil {
+		t.Fatalf("DeleteExpiredSessions: %v", err)
+	}
+	if affected != 1 {
+		t.Fatalf("affected = %d, want 1", affected)
+	}
+
+	remaining, err := h.r.GetUserSessionsPurge(h.ctx, owner, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 2 {
+		t.Fatalf("remaining sessions = %d, want 2", len(remaining))
+	}
+}

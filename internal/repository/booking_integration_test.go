@@ -376,3 +376,78 @@ func TestBookingQueries(t *testing.T) {
 		t.Fatalf("GetHotelBookingsByRoomID = (%+v, %v)", byRoom, err)
 	}
 }
+
+func TestCompleteExpiredHotelBookings(t *testing.T) {
+	h := newHarness(t, liveTTL)
+	br := NewBookingRepository(h.p)
+
+	u := h.client(t)
+	_, roomID := setupBookingHotelAndRoom(t, h, 1000, 2)
+
+	if err := h.r.TopUpAccountBalanceByUserID(h.ctx, u, 50000); err != nil {
+		t.Fatal(err)
+	}
+
+	pastConfirmed, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
+		UserID: u, RoomID: roomID, CheckIn: futureDate(-3), CheckOut: futureDate(0), Guests: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	futureConfirmed, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
+		UserID: u, RoomID: roomID, CheckIn: futureDate(5), CheckOut: futureDate(7), Guests: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pastCancelled, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
+		UserID: u, RoomID: roomID, CheckIn: futureDate(10), CheckOut: futureDate(12), Guests: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := br.CancelHotelBooking(h.ctx, pastCancelled, u); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE hotel_bookings SET check_in = CURRENT_DATE - 5, check_out = CURRENT_DATE - 3 WHERE booking_id = $1",
+		pastCancelled,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	affected, err := br.CompleteExpiredHotelBookings(h.ctx)
+	if err != nil {
+		t.Fatalf("CompleteExpiredHotelBookings: %v", err)
+	}
+	if affected != 1 {
+		t.Fatalf("affected = %d, want 1", affected)
+	}
+
+	gotPast, err := br.GetHotelBookingByID(h.ctx, pastConfirmed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPast.Status != domain.BookingCompleted {
+		t.Errorf("pastConfirmed status = %q, want completed", gotPast.Status)
+	}
+
+	gotFuture, err := br.GetHotelBookingByID(h.ctx, futureConfirmed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotFuture.Status != domain.BookingConfirmed {
+		t.Errorf("futureConfirmed status = %q, want confirmed", gotFuture.Status)
+	}
+
+	gotCancelled, err := br.GetHotelBookingByID(h.ctx, pastCancelled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotCancelled.Status != domain.BookingCancelled {
+		t.Errorf("pastCancelled status = %q, want cancelled", gotCancelled.Status)
+	}
+}

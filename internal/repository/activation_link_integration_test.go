@@ -192,3 +192,69 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		t.Errorf("link status after dup login = %q, want pending", otherLink.Status)
 	}
 }
+
+func TestRevokeExpiredActivationLinks(t *testing.T) {
+	h := newHarness(t, liveTTL)
+	alr := NewActivationLinkRepository(h.p)
+
+	staffExpired := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{FirstName: "Expired"})
+	staffActive := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{FirstName: "Active"})
+	staffActivated := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{FirstName: "Activated"})
+
+	expiredID, err := alr.CreateActivationLink(h.ctx, staffExpired, "hash-exp", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeID, err := alr.CreateActivationLink(h.ctx, staffActive, "hash-act", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activatedID, err := alr.CreateActivationLink(h.ctx, staffActivated, "hash-done", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := alr.ActivateLink(h.ctx, activatedID, "hash-done", testutil.UniqueLogin("done"), "$argon2id$done"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE activation_links SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE id = $1",
+		expiredID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	affected, err := alr.RevokeExpiredActivationLinks(h.ctx)
+	if err != nil {
+		t.Fatalf("RevokeExpiredActivationLinks: %v", err)
+	}
+	if affected != 1 {
+		t.Fatalf("affected = %d, want 1", affected)
+	}
+
+	gotExpired, err := alr.GetStaffActivationLink(h.ctx, expiredID, staffExpired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotExpired.Status != domain.ActivationLinkRevoked {
+		t.Errorf("expired status = %q, want revoked", gotExpired.Status)
+	}
+
+	gotActive, err := alr.GetStaffActivationLink(h.ctx, activeID, staffActive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotActive.Status != domain.ActivationLinkPending {
+		t.Errorf("active status = %q, want pending", gotActive.Status)
+	}
+
+	gotActivated, err := alr.GetStaffActivationLink(h.ctx, activatedID, staffActivated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotActivated.Status != domain.ActivationLinkActivated {
+		t.Errorf("activated status = %q, want activated", gotActivated.Status)
+	}
+}

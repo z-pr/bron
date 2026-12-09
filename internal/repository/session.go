@@ -167,3 +167,18 @@ func (r *UserRepository) GetUserSessionsPurge(
 
 	return sess, nil
 }
+
+func (r *UserRepository) DeleteExpiredSessions(
+	ctx context.Context,
+	retention time.Duration,
+) (int64, error) {
+	const query = `DELETE FROM sessions
+		WHERE expires_at < now() - make_interval(secs => $1)`
+
+	ct, err := r.p.Exec(ctx, query, retention.Seconds())
+	if err != nil {
+		return 0, err
+	}
+
+	return ct.RowsAffected(), nil
+}

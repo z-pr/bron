@@ -311,6 +311,25 @@ func (r *BookingRepository) CompleteHotelBooking(
 	return ErrBookingCannotComplete
 }
 
+func (r *BookingRepository) CompleteExpiredHotelBookings(
+	ctx context.Context,
+) (int64, error) {
+	const query = `UPDATE bookings AS b
+		SET status = 'completed'
+		FROM hotel_bookings AS hb
+		WHERE hb.booking_id = b.id
+			AND b.kind = 'hotel'
+			AND b.status = 'confirmed'
+			AND hb.check_out <= CURRENT_DATE`
+
+	ct, err := r.p.Exec(ctx, query)
+	if err != nil {
+		return 0, err
+	}
+
+	return ct.RowsAffected(), nil
+}
+
 func (r *BookingRepository) GetUserBookings(
 	ctx context.Context,
 	userID uuid.UUID,

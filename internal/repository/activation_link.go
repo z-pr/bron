@@ -210,3 +210,18 @@ func (r *ActivationLinkRepository) RevokeActivationLinks(
 	_, err := r.p.Exec(ctx, query, staffID)
 	return err
 }
+
+func (r *ActivationLinkRepository) RevokeExpiredActivationLinks(
+	ctx context.Context,
+) (int64, error) {
+	const query = `UPDATE activation_links
+		SET status = 'revoked'
+		WHERE status = 'pending' AND expires_at <= now()`
+
+	ct, err := r.p.Exec(ctx, query)
+	if err != nil {
+		return 0, err
+	}
+
+	return ct.RowsAffected(), nil
+}

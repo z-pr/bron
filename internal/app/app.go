@@ -3,10 +3,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -19,9 +22,18 @@ import (
 	"github.com/z-pr/bron/internal/server"
 	"github.com/z-pr/bron/internal/service"
 	"github.com/z-pr/bron/internal/storage"
+	"github.com/z-pr/bron/internal/worker"
 )
 
-const staffActivationLinkTTL = 24 * time.Hour
+const (
+	staffActivationLinkTTL = 24 * time.Hour
+	sessionRetention       = 10 * 24 * time.Hour
+
+	workerBookingCompleteInterval = 15 * time.Minute
+	workerSessionCleanupInterval  = time.Hour
+	workerLinkExpireInterval      = 15 * time.Minute
+	workerJobTimeout              = 30 * time.Second
+)
 
 func Run() error {
 	cfg, err := config.Load()
@@ -37,7 +49,11 @@ func Run() error {
 		return err
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
 	defer cancel()
 
 	pp, err := storage.NewPostgresPool(ctx, dsn(cfg))
@@ -122,6 +138,32 @@ func Run() error {
 		handler.MountBookings(r, &bs, cfg.AccessSecret)
 	})
 
+	workerCtx, cancelWorkers := context.WithCancel(ctx)
+	defer cancelWorkers()
+
+	waitWorkers := worker.New(
+		worker.Job{
+			Name:     "complete_expired_hotel_bookings",
+			Interval: workerBookingCompleteInterval,
+			Timeout:  workerJobTimeout,
+			Run:      br.CompleteExpiredHotelBookings,
+		},
+		worker.Job{
+			Name:     "delete_expired_sessions",
+			Interval: workerSessionCleanupInterval,
+			Timeout:  workerJobTimeout,
+			Run: func(ctx context.Context) (int64, error) {
+				return ur.DeleteExpiredSessions(ctx, sessionRetention)
+			},
+		},
+		worker.Job{
+			Name:     "revoke_expired_activation_links",
+			Interval: workerLinkExpireInterval,
+			Timeout:  workerJobTimeout,
+			Run:      alr.RevokeExpiredActivationLinks,
+		},
+	).Start(workerCtx)
+
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- s.Start()
@@ -129,19 +171,27 @@ func Run() error {
 
 	select {
 	case <-ctx.Done():
+		cancelWorkers()
+
 		shutdownCtx, cancelShutdown := context.WithTimeout(
 			context.Background(),
 			10*time.Second,
 		)
 		defer cancelShutdown()
 
-		if err := s.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown: %w", err)
+		shutdownErr := s.Shutdown(shutdownCtx)
+		waitWorkers()
+		if shutdownErr != nil {
+			if !errors.Is(err, http.ErrServerClosed) {
+				return fmt.Errorf("shutdown: %w", shutdownErr)
+			}
 		}
 
 		return nil
 
 	case err := <-errCh:
+		cancelWorkers()
+		waitWorkers()
 		return fmt.Errorf("serve: %w", err)
 	}
 }
