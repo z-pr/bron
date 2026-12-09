@@ -23,6 +23,7 @@ type ActivationLink struct {
 	CreatedAt   time.Time       `json:"created_at"`
 	ExpiresAt   time.Time       `json:"expires_at"`
 	ActivatedAt Null[time.Time] `json:"activated_at,omitzero"`
+	RevokedAt   Null[time.Time] `json:"revoked_at,omitzero"`
 
 	Status ActivationLinkStatus `json:"status"`
 
@@ -31,6 +32,6 @@ type ActivationLink struct {
 }
 
 type ActivationLinkCreated struct {
-	LinkID uuid.UUID `json:"link_id"`
 	Secret string    `json:"secret"`
+	LinkID uuid.UUID `json:"link_id"`
 }

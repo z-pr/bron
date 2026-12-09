@@ -64,7 +64,7 @@ func TestStaffCreateGetAndConstraints(t *testing.T) {
 	}
 
 	login := testutil.UniqueLogin("mgr")
-	if _, _, err := alr.ActivateLink(h.ctx, linkID, "hash-act-1", login, "$argon2id$hash"); err != nil {
+	if _, err := alr.ActivateLink(h.ctx, linkID, "hash-act-1", login, "$argon2id$hash"); err != nil {
 		t.Fatalf("ActivateLink: %v", err)
 	}
 
@@ -220,7 +220,7 @@ func TestStaffBlockUnblockAndListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := alr.ActivateLink(h.ctx, linkID, "mgr-hash", mgrLogin, "$argon2id$mgr"); err != nil {
+	if _, err := alr.ActivateLink(h.ctx, linkID, "mgr-hash", mgrLogin, "$argon2id$mgr"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -24,14 +24,12 @@ type fakeActivationLinkRepo struct {
 	gotLogin      string
 	gotPassHash   string
 	activateStaff uuid.UUID
-	activateRole  domain.Role
 	activateErr   error
 	links         []domain.ActivationLink
 	linksErr      error
 	link          domain.ActivationLink
 	linkErr       error
 	revokeOneErr  error
-	revokeManyErr error
 }
 
 func (f *fakeActivationLinkRepo) CreateActivationLink(
@@ -50,12 +48,12 @@ func (f *fakeActivationLinkRepo) ActivateLink(
 	_ context.Context,
 	id uuid.UUID,
 	secretHash, login, passwordHash string,
-) (uuid.UUID, domain.Role, error) {
+) (uuid.UUID, error) {
 	f.gotLinkID = id
 	f.gotActSecHash = secretHash
 	f.gotLogin = login
 	f.gotPassHash = passwordHash
-	return f.activateStaff, f.activateRole, f.activateErr
+	return f.activateStaff, f.activateErr
 }
 
 func (f *fakeActivationLinkRepo) GetStaffActivationLinks(
@@ -84,13 +82,6 @@ func (f *fakeActivationLinkRepo) RevokeActivationLink(
 	return f.revokeOneErr
 }
 
-func (f *fakeActivationLinkRepo) RevokeActivationLinks(
-	context.Context,
-	uuid.UUID,
-) error {
-	return f.revokeManyErr
-}
-
 func TestActivationLinkServiceCreateAndActivate(t *testing.T) {
 	staffID := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
 	linkID := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b643")
@@ -100,7 +91,6 @@ func TestActivationLinkServiceCreateAndActivate(t *testing.T) {
 	repo := &fakeActivationLinkRepo{
 		createID:      linkID,
 		activateStaff: staffID,
-		activateRole:  domain.RoleManager,
 	}
 	sessions := &fakeStaffSessions{}
 	s := NewActivationLinkService(
@@ -168,11 +158,10 @@ func TestActivationLinkServiceDelegationAndErrors(t *testing.T) {
 	boom := errors.New("db down")
 
 	repo := &fakeActivationLinkRepo{
-		links:         []domain.ActivationLink{{ID: linkID, StaffID: staffID}},
-		link:          domain.ActivationLink{ID: linkID, StaffID: staffID},
-		activateErr:   boom,
-		revokeOneErr:  boom,
-		revokeManyErr: boom,
+		links:        []domain.ActivationLink{{ID: linkID, StaffID: staffID}},
+		link:         domain.ActivationLink{ID: linkID, StaffID: staffID},
+		activateErr:  boom,
+		revokeOneErr: boom,
 	}
 	sessions := &fakeStaffSessions{}
 	s := NewActivationLinkService(
@@ -199,8 +188,5 @@ func TestActivationLinkServiceDelegationAndErrors(t *testing.T) {
 	}
 	if err := s.RevokeActivationLink(context.Background(), linkID, staffID); !errors.Is(err, boom) {
 		t.Fatalf("RevokeActivationLink = %v, want boom", err)
-	}
-	if err := s.RevokeActivationLinks(context.Background(), staffID); !errors.Is(err, boom) {
-		t.Fatalf("RevokeActivationLinks = %v, want boom", err)
 	}
 }

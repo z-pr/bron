@@ -28,7 +28,7 @@ type ActivationLinkRepository interface {
 		string,
 		string,
 		string,
-	) (uuid.UUID, domain.Role, error)
+	) (uuid.UUID, error)
 
 	GetStaffActivationLinks(
 		context.Context,
@@ -45,7 +45,6 @@ type ActivationLinkRepository interface {
 	) (domain.ActivationLink, error)
 
 	RevokeActivationLink(context.Context, uuid.UUID, uuid.UUID) error
-	RevokeActivationLinks(context.Context, uuid.UUID) error
 }
 
 type ActivationLinkService struct {
@@ -125,7 +124,7 @@ func (s *ActivationLinkService) ActivateLink(
 		return domain.TokenResponse{}, err
 	}
 
-	staffID, role, err := s.r.ActivateLink(
+	staffID, err := s.r.ActivateLink(
 		ctx,
 		id,
 		secretHash,
@@ -136,13 +135,9 @@ func (s *ActivationLinkService) ActivateLink(
 		return domain.TokenResponse{}, err
 	}
 
-	if role == "" {
-		return domain.TokenResponse{}, ErrPrincipalWithoutRole
-	}
-
 	accessToken, err := cred.GenerateToken(
 		staffID,
-		role,
+		domain.RoleManager,
 		s.accessTTL,
 		s.accessSecret,
 	)
@@ -186,11 +181,4 @@ func (s *ActivationLinkService) RevokeActivationLink(
 	id, staffID uuid.UUID,
 ) error {
 	return s.r.RevokeActivationLink(ctx, id, staffID)
-}
-
-func (s *ActivationLinkService) RevokeActivationLinks(
-	ctx context.Context,
-	staffID uuid.UUID,
-) error {
-	return s.r.RevokeActivationLinks(ctx, staffID)
 }

@@ -144,6 +144,12 @@ HTTP 409
 [Asserts]
 jsonpath "$.error.code" == "activation_link_unavailable"
 
+POST {{STAFF_URL}}/activation-links/{{mgr_id}}
+Authorization: Bearer {{admin_access}}
+HTTP 409
+[Asserts]
+jsonpath "$.error.code" == "staff_not_pending"
+
 GET {{STAFF_URL}}
 Authorization: Bearer {{mgr_access}}
 HTTP 403

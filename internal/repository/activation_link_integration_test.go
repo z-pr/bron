@@ -36,6 +36,10 @@ func TestActivationLinkCreateDuplicateAndRevoke(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := alr.CreateActivationLink(h.ctx, uuid.New(), "hash-missing", time.Hour); !errors.Is(err, ErrStaffNotPendingOrNotFound) {
+		t.Errorf("missing staff err = %v, want ErrStaffNotPendingOrNotFound", err)
+	}
+
 	if _, err := alr.CreateActivationLink(h.ctx, staffID, "hash-dup", time.Hour); !errors.Is(err, ErrActivationLinkAlreadyExists) {
 		t.Errorf("duplicate link err = %v, want ErrActivationLinkAlreadyExists", err)
 	}
@@ -54,6 +58,13 @@ func TestActivationLinkCreateDuplicateAndRevoke(t *testing.T) {
 
 	if err := alr.RevokeActivationLink(h.ctx, link1, staffID); err != nil {
 		t.Fatalf("RevokeActivationLink: %v", err)
+	}
+	gotRevoked, err := alr.GetStaffActivationLink(h.ctx, link1, staffID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotRevoked.Status != domain.ActivationLinkRevoked || !gotRevoked.RevokedAt.Valid {
+		t.Errorf("revoked link = %+v, want revoked with revoked_at", gotRevoked)
 	}
 	if err := alr.RevokeActivationLink(h.ctx, link1, staffID); !errors.Is(err, ErrActivationLinkNotFound) {
 		t.Errorf("double revoke err = %v, want ErrActivationLinkNotFound", err)
@@ -80,15 +91,19 @@ func TestActivationLinkCreateDuplicateAndRevoke(t *testing.T) {
 		t.Fatalf("unexpected revoked filter: %+v", revokedOnly)
 	}
 
-	if err := alr.RevokeActivationLinks(h.ctx, staffID); err != nil {
-		t.Fatalf("RevokeActivationLinks: %v", err)
-	}
-	got2, err := alr.GetStaffActivationLink(h.ctx, link2, staffID)
-	if err != nil {
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE activation_links SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE id = $1",
+		link2,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if got2.Status != domain.ActivationLinkRevoked {
-		t.Errorf("status = %q, want revoked", got2.Status)
+	link3, err := alr.CreateActivationLink(h.ctx, staffID, "hash-3", time.Hour)
+	if err != nil {
+		t.Fatalf("recreate after expiry: %v", err)
+	}
+	if link3 == link2 {
+		t.Fatal("expected new link id after expired link")
 	}
 }
 
@@ -96,7 +111,7 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 	h := newHarness(t, liveTTL)
 	alr := NewActivationLinkRepository(h.p)
 
-	if _, _, err := alr.ActivateLink(h.ctx, uuid.New(), "hash", "nobody", "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+	if _, err := alr.ActivateLink(h.ctx, uuid.New(), "hash", "nobody", "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
 		t.Errorf("missing link err = %v, want ErrActivationLinkExpiredOrActivated", err)
 	}
 
@@ -105,7 +120,7 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		FirstName: "Activate",
 	})
 
-	if _, _, err := alr.ActivateLink(h.ctx, uuid.New(), "hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+	if _, err := alr.ActivateLink(h.ctx, uuid.New(), "hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
 		t.Errorf("no link err = %v, want ErrActivationLinkExpiredOrActivated", err)
 	}
 
@@ -121,7 +136,7 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := alr.ActivateLink(h.ctx, expiredID, "expired-hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+	if _, err := alr.ActivateLink(h.ctx, expiredID, "expired-hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
 		t.Errorf("expired link err = %v, want ErrActivationLinkExpiredOrActivated", err)
 	}
 
@@ -138,19 +153,19 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		t.Fatalf("create after expiry: %v", err)
 	}
 
-	if _, _, err := alr.ActivateLink(h.ctx, activeID, "wrong-hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+	if _, err := alr.ActivateLink(h.ctx, activeID, "wrong-hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
 		t.Errorf("wrong secret err = %v, want ErrActivationLinkExpiredOrActivated", err)
 	}
-	if _, _, err := alr.ActivateLink(h.ctx, uuid.New(), "active-hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+	if _, err := alr.ActivateLink(h.ctx, uuid.New(), "active-hash", login, "$argon2id$x"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
 		t.Errorf("wrong link id err = %v, want ErrActivationLinkExpiredOrActivated", err)
 	}
 
-	gotID, gotRole, err := alr.ActivateLink(h.ctx, activeID, "active-hash", login, "$argon2id$final")
+	gotID, err := alr.ActivateLink(h.ctx, activeID, "active-hash", login, "$argon2id$final")
 	if err != nil {
 		t.Fatalf("ActivateLink: %v", err)
 	}
-	if gotID != staffID || gotRole != domain.RoleManager {
-		t.Fatalf("got (%v, %q), want (%v, %q)", gotID, gotRole, staffID, domain.RoleManager)
+	if gotID != staffID {
+		t.Fatalf("got %v, want %v", gotID, staffID)
 	}
 
 	creds, err := h.sr.GetStaffCredentials(h.ctx, login)
@@ -169,8 +184,11 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		t.Fatalf("unexpected activated link: %+v", link)
 	}
 
-	if _, _, err := alr.ActivateLink(h.ctx, activeID, "active-hash", login, "$argon2id$again"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
+	if _, err := alr.ActivateLink(h.ctx, activeID, "active-hash", login, "$argon2id$again"); !errors.Is(err, ErrActivationLinkExpiredOrActivated) {
 		t.Errorf("reactivate err = %v, want ErrActivationLinkExpiredOrActivated", err)
+	}
+	if _, err := alr.CreateActivationLink(h.ctx, staffID, "after-act", time.Hour); !errors.Is(err, ErrStaffNotPendingOrNotFound) {
+		t.Errorf("create for activated staff err = %v, want ErrStaffNotPendingOrNotFound", err)
 	}
 
 	otherStaffID := createStaffInTx(t, h.ctx, h.sr, domain.StaffCreate{
@@ -181,7 +199,7 @@ func TestActivateLinkFlowAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pgErr *pgconn.PgError
-	if _, _, err := alr.ActivateLink(h.ctx, otherLinkID, "other-hash", login, "$argon2id$dup"); !errors.As(err, &pgErr) || pgErr.ConstraintName != "uq_staff_login" {
+	if _, err := alr.ActivateLink(h.ctx, otherLinkID, "other-hash", login, "$argon2id$dup"); !errors.As(err, &pgErr) || pgErr.ConstraintName != "uq_staff_login" {
 		t.Errorf("dup login err = %v, want uq_staff_login", err)
 	}
 	otherLink, err := alr.GetStaffActivationLink(h.ctx, otherLinkID, otherStaffID)
@@ -214,7 +232,7 @@ func TestRevokeExpiredActivationLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := alr.ActivateLink(h.ctx, activatedID, "hash-done", testutil.UniqueLogin("done"), "$argon2id$done"); err != nil {
+	if _, err := alr.ActivateLink(h.ctx, activatedID, "hash-done", testutil.UniqueLogin("done"), "$argon2id$done"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -238,23 +256,23 @@ func TestRevokeExpiredActivationLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotExpired.Status != domain.ActivationLinkRevoked {
-		t.Errorf("expired status = %q, want revoked", gotExpired.Status)
+	if gotExpired.Status != domain.ActivationLinkRevoked || !gotExpired.RevokedAt.Valid {
+		t.Errorf("expired link = %+v, want revoked with revoked_at", gotExpired)
 	}
 
 	gotActive, err := alr.GetStaffActivationLink(h.ctx, activeID, staffActive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotActive.Status != domain.ActivationLinkPending {
-		t.Errorf("active status = %q, want pending", gotActive.Status)
+	if gotActive.Status != domain.ActivationLinkPending || gotActive.RevokedAt.Valid {
+		t.Errorf("active link = %+v, want pending without revoked_at", gotActive)
 	}
 
 	gotActivated, err := alr.GetStaffActivationLink(h.ctx, activatedID, staffActivated)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotActivated.Status != domain.ActivationLinkActivated {
-		t.Errorf("activated status = %q, want activated", gotActivated.Status)
+	if gotActivated.Status != domain.ActivationLinkActivated || gotActivated.RevokedAt.Valid {
+		t.Errorf("activated link = %+v, want activated without revoked_at", gotActivated)
 	}
 }

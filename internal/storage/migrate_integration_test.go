@@ -15,7 +15,7 @@ import (
 
 var expectedTables = []string{
 	"users", "accounts", "top_ups", "sessions", "principals", "staff",
-	"activation_links", "revoked_jtis",
+	"activation_links",
 	"hotels", "hotel_contacts", "hotel_room_classes", "hotel_rooms",
 	"staff_activities",
 	"bookings", "hotel_bookings",
@@ -42,8 +42,6 @@ var expectedConstraints = []string{
 	"ck_activation_links_status",
 	"ck_activation_links_ttl",
 	"ck_activation_links_activated",
-	"uq_revoked_jtis_jti",
-	"ck_revoked_jtis_ttl",
 	"ck_activation_links_secret_hash",
 	"ck_hotels_name",
 	"ck_hotels_country",
@@ -81,15 +79,17 @@ var expectedConstraints = []string{
 	"ex_hotel_bookings_room_dates",
 	"uq_refunds_booking_id",
 	"ck_refunds_amount",
+	"ck_users_purged_state",
+	"ck_activation_links_revoked",
 }
 
 var expectedIndexes = []string{
 	"idx_users_purge_at",
+	"idx_users_pending_purge",
 	"idx_top_ups_account_created",
 	"idx_sessions_principal_created",
 	"idx_sessions_expires_at",
 	"idx_activation_links_staff_created",
-	"idx_revoked_jtis_expires_at",
 	"idx_hotels_country_city",
 	"idx_hotels_status",
 	"idx_hotel_contacts_hotel_id",
@@ -104,7 +104,7 @@ var expectedIndexes = []string{
 	"idx_refunds_account_id",
 }
 
-const headVersion int64 = 10
+const headVersion int64 = 13
 
 var droppedAfterVersionTwo = []string{"idx_sessions_user_created"}
 

@@ -18,6 +18,7 @@ type ActivationLinkService interface {
 		context.Context,
 		uuid.UUID,
 	) (domain.ActivationLinkCreated, error)
+
 	ActivateLink(
 		context.Context,
 		netip.Addr,
@@ -42,7 +43,6 @@ type ActivationLinkService interface {
 	) (domain.ActivationLink, error)
 
 	RevokeActivationLink(context.Context, uuid.UUID, uuid.UUID) error
-	RevokeActivationLinks(context.Context, uuid.UUID) error
 }
 
 type activateLinkRequest struct {
@@ -54,17 +54,17 @@ func RegisterActivationLinkHandler(
 	s ActivationLinkService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/activation-links", func(r chi.Router) {
 		r.Post("/activate/{id}", activateLink(s))
 
 		r.Group(func(r chi.Router) {
-			r.Use(router.Auth(accessSecret))
+			r.Use(router.Auth(accessSecret, revoker))
 			r.Use(router.RequireRole(domain.RoleAdmin))
 
 			r.Get("/{staff_id}", getStaffActivationLinks(s))
 			r.Post("/{staff_id}", createActivationLink(s))
-			r.Delete("/{staff_id}", revokeStaffActivationLinks(s))
 			r.Delete("/{staff_id}/{id}", revokeStaffActivationLink(s))
 		})
 	})
@@ -108,7 +108,14 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		tr, err := s.ActivateLink(ctx, clientIP(r), id, secret, login, req.Password)
+		tr, err := s.ActivateLink(
+			ctx,
+			clientIP(r),
+			id,
+			secret,
+			login,
+			req.Password,
+		)
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -129,7 +136,8 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 		q := r.URL.Query()
 
 		if raw := first(q, "id"); raw != "" {
-			if first(q, "limit") != "" || first(q, "offset") != "" || first(q, "status") != "" {
+			if first(q, "limit") != "" || first(q, "offset") != "" ||
+				first(q, "status") != "" {
 				writeError(w, r, invalidFields(FieldError{
 					"id", codeConflictingParams,
 					"Параметр id не сочетается с limit, offset и status",
@@ -168,7 +176,13 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		links, err := s.GetStaffActivationLinks(ctx, staffID, offset, limit, statuses)
+		links, err := s.GetStaffActivationLinks(
+			ctx,
+			staffID,
+			offset,
+			limit,
+			statuses,
+		)
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -223,25 +237,6 @@ func createActivationLink(s ActivationLinkService) http.HandlerFunc {
 		}
 
 		writeJSON(w, r, created)
-	}
-}
-
-func revokeStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		staffID, fe := parseURLUUID(r, "staff_id", msgStaffIDUUID)
-		if fe != nil {
-			writeError(w, r, invalidFields(*fe))
-			return
-		}
-
-		ctx, cancel := callContext(r)
-		defer cancel()
-		if err := s.RevokeActivationLinks(ctx, staffID); err != nil {
-			writeError(w, r, err)
-			return
-		}
-
-		writeNoContent(w, r)
 	}
 }
 
