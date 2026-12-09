@@ -31,6 +31,7 @@ type MeService interface {
 	) ([]domain.SessionList, error)
 
 	GetUserAccount(context.Context, uuid.UUID) (domain.AccountSafe, error)
+	TopUpAccountBalanceByUserID(context.Context, uuid.UUID, float64) error
 
 	GetUserTopUp(context.Context, uuid.UUID, uuid.UUID) (domain.TopUp, error)
 
@@ -67,9 +68,14 @@ func RegisterMeHandler(
 
 		r.Route("/top-ups", func(r chi.Router) {
 			r.Get("/", listMeTopUps(s))
+			r.Post("/", topUpMe(s))
 			r.Get("/{id}", getMeTopUpByID(s))
 		})
 	})
+}
+
+type topUpRequest struct {
+	Amount float64 `json:"amount"`
 }
 
 func claimsOf(r *http.Request) (uuid.UUID, bool) {
@@ -138,7 +144,10 @@ func updateMe(s MeService) http.HandlerFunc {
 		}
 
 		if uu.Phone.Valid {
-			if phone, fe := validPhone("phone_number", uu.Phone.Val); fe != nil {
+			if phone, fe := validPhone(
+				"phone_number",
+				uu.Phone.Val,
+			); fe != nil {
 				fields = append(fields, *fe)
 			} else {
 				uu.Phone = domain.Some(phone)
@@ -296,6 +305,41 @@ func getMeAccount(s MeService) http.HandlerFunc {
 		}
 
 		writeJSON(w, r, acc)
+	}
+}
+
+func topUpMe(s MeService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uID, ok := claimsOf(r)
+		if !ok {
+			writeError(w, r, errInternal)
+			return
+		}
+
+		var req topUpRequest
+		if !decodeBody(w, r, &req) {
+			return
+		}
+
+		switch {
+		case req.Amount <= 0:
+			writeError(w, r, invalidFields(*fieldInvalid("amount", codeTooSmall,
+				"Сумма пополнения должна быть больше нуля")))
+			return
+		case req.Amount > maxTopUpAmount:
+			writeError(w, r, invalidFields(*fieldInvalid("amount", codeTooLarge,
+				"Максимальная сумма одного пополнения — 500")))
+			return
+		}
+
+		ctx, cancel := callContext(r)
+		defer cancel()
+		if err := s.TopUpAccountBalanceByUserID(ctx, uID, req.Amount); err != nil {
+			writeError(w, r, err)
+			return
+		}
+
+		writeNoContent(w, r)
 	}
 }
 

@@ -91,6 +91,14 @@ func (s *UserService) GetUserAccount(
 	return s.r.GetUserAccount(ctx, userID)
 }
 
+func (s *UserService) TopUpAccountBalanceByUserID(
+	ctx context.Context,
+	userID uuid.UUID,
+	amount float64,
+) error {
+	return s.r.TopUpAccountBalanceByUserID(ctx, userID, amount)
+}
+
 func (s *UserService) GetAccountBalanceByUserID(
 	ctx context.Context,
 	id uuid.UUID,

@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -108,6 +110,14 @@ func (stubMeService) GetUserAccount(
 	return domain.AccountSafe{}, nil
 }
 
+func (stubMeService) TopUpAccountBalanceByUserID(
+	context.Context,
+	uuid.UUID,
+	float64,
+) error {
+	return nil
+}
+
 func (stubMeService) GetUserTopUp(
 	context.Context,
 	uuid.UUID,
@@ -205,6 +215,71 @@ func TestUserAndStaffRoleGuards(t *testing.T) {
 
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestTopUpMeValidationAndRoleGuard(t *testing.T) {
+	const secret = "test-access-secret-0123456789abcdef"
+
+	r := chi.NewRouter()
+	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret)
+
+	id := uuid.New()
+	userTok, err := cred.GenerateToken(id, domain.RoleUser, time.Minute, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	managerTok, err := cred.GenerateToken(id, domain.RoleManager, time.Minute, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name     string
+		token    string
+		body     string
+		want     int
+		wantCode string
+	}{
+		{name: "valid max", token: userTok, body: `{"amount": 500}`, want: http.StatusNoContent},
+		{name: "zero amount", token: userTok, body: `{"amount": 0}`, want: http.StatusBadRequest, wantCode: codeTooSmall},
+		{name: "negative amount", token: userTok, body: `{"amount": -10}`, want: http.StatusBadRequest, wantCode: codeTooSmall},
+		{name: "over max", token: userTok, body: `{"amount": 500.01}`, want: http.StatusBadRequest, wantCode: codeTooLarge},
+		{name: "manager forbidden", token: managerTok, body: `{"amount": 100}`, want: http.StatusForbidden},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/users/me/top-ups/",
+				strings.NewReader(tc.body),
+			)
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.want, rec.Body.String())
+			}
+
+			if tc.wantCode == "" {
+				return
+			}
+
+			var resp struct {
+				Error struct {
+					Fields []FieldError `json:"fields"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.Error.Fields) != 1 || resp.Error.Fields[0].Code != tc.wantCode {
+				t.Fatalf("fields = %+v, want code %q", resp.Error.Fields, tc.wantCode)
 			}
 		})
 	}

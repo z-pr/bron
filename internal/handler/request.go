@@ -24,17 +24,18 @@ func parseID(id string) (uuid.UUID, error) {
 }
 
 const (
-	passwordMin   = 8
-	passwordMax   = 30
-	nameMin       = 2
-	nameMax       = 30
-	emailMax      = 254
-	phoneDigits   = 10
-	defaultPage   = 20
-	maxPageLimit  = 100
-	maxPageOffset = 1 << 24
-	loginMin      = 3
-	loginMax      = 50
+	passwordMin    = 8
+	passwordMax    = 30
+	nameMin        = 2
+	nameMax        = 30
+	emailMax       = 254
+	phoneDigits    = 10
+	defaultPage    = 20
+	maxPageLimit   = 100
+	maxPageOffset  = 1 << 24
+	loginMin       = 3
+	loginMax       = 50
+	maxTopUpAmount = 500
 )
 
 func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {

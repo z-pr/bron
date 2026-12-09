@@ -15,10 +15,12 @@ type fakeUser struct {
 	updateErr    error
 	passErr      error
 	deleteErr    error
+	topUpErr     error
 	gotPassHash  string
 	calls        []string
 	profile      domain.UserSafe
 	gotPrincipal uuid.UUID
+	gotTopUp     float64
 }
 
 func (f *fakeUser) GetUserByIDPurge(
@@ -83,6 +85,16 @@ func (f *fakeUser) GetUserAccount(
 ) (domain.AccountSafe, error) {
 	f.calls = append(f.calls, "GetUserAccount")
 	return domain.AccountSafe{}, nil
+}
+
+func (f *fakeUser) TopUpAccountBalanceByUserID(
+	_ context.Context,
+	_ uuid.UUID,
+	amount float64,
+) error {
+	f.calls = append(f.calls, "TopUpAccountBalanceByUserID")
+	f.gotTopUp = amount
+	return f.topUpErr
 }
 
 func (f *fakeUser) GetAccountBalanceByUserID(
@@ -224,5 +236,34 @@ func TestGetSessionReadsThroughSafeVariant(t *testing.T) {
 	}
 	if repo.gotPrincipal != want {
 		t.Errorf("principal = %v, want the token subject %v", repo.gotPrincipal, want)
+	}
+}
+
+func TestTopUpAccountBalanceByUserID(t *testing.T) {
+	repo := &fakeUser{}
+	s := NewUserService(repo)
+
+	if err := s.TopUpAccountBalanceByUserID(
+		context.Background(),
+		userID,
+		500,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.calls) != 1 || repo.calls[0] != "TopUpAccountBalanceByUserID" {
+		t.Fatalf("calls = %v", repo.calls)
+	}
+	if repo.gotTopUp != 500 {
+		t.Errorf("amount = %v, want 500", repo.gotTopUp)
+	}
+
+	boom := errors.New("connection refused")
+	sErr := NewUserService(&fakeUser{topUpErr: boom})
+	if err := sErr.TopUpAccountBalanceByUserID(
+		context.Background(),
+		userID,
+		100,
+	); !errors.Is(err, boom) {
+		t.Fatalf("got %v, want %v", err, boom)
 	}
 }

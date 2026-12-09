@@ -43,6 +43,7 @@ type UserRepository interface {
 	DeleteUserPurge(context.Context, uuid.UUID) error
 
 	GetUserAccount(context.Context, uuid.UUID) (domain.AccountSafe, error)
+	TopUpAccountBalanceByUserID(context.Context, uuid.UUID, float64) error
 	GetAccountBalanceByUserID(context.Context, uuid.UUID) (float64, error)
 	GetAccounts(context.Context, uint64, uint64) ([]domain.Account, error)
 	GetTopUp(context.Context, uuid.UUID) (domain.TopUp, error)
