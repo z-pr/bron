@@ -7,6 +7,9 @@ APP_BIN         := $(BIN_DIR)/bron
 GOPATH          := $(shell $(GO) env GOPATH)
 GOLANGCI_LINT   := $(GOPATH)/bin/golangci-lint
 INTEGRATION_TAG := integration
+PPROF_ADDR      ?= 127.0.0.1:6060
+PPROF_UI        ?= 127.0.0.1:8081
+PPROF_SECONDS   ?= 30
 
 # Sources the linter and the formatter look at.
 GO_DIRS := ./cmd/... ./internal/...
@@ -14,7 +17,8 @@ GO_DIRS := ./cmd/... ./internal/...
 .DEFAULT_GOAL := help
 .PHONY: help build clean tools fmt fmt-check vet lint \
         test-unit test-repo test-migrate test-api test \
-        check-handler check-service check-repo check-migration check-domain check-infra check-all
+        check-handler check-service check-repo check-migration check-domain check-infra check-all \
+        pprof-cpu pprof-heap pprof-allocs pprof-goroutine pprof-trace
 
 help: ## Show this list
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -102,3 +106,18 @@ check-infra: ## cred, config, logger, router, server, cmd/app changes
 check-all: ## Everything
 	$(MAKE) --no-print-directory fmt-check vet lint
 	$(MAKE) --no-print-directory test
+
+pprof-cpu: ## Open CPU pprof UI
+	$(GO) tool pprof -http=$(PPROF_UI) "http://$(PPROF_ADDR)/debug/pprof/profile?seconds=$(PPROF_SECONDS)"
+
+pprof-heap: ## Open heap pprof UI
+	$(GO) tool pprof -http=$(PPROF_UI) "http://$(PPROF_ADDR)/debug/pprof/heap"
+
+pprof-allocs: ## Open allocs pprof UI
+	$(GO) tool pprof -http=$(PPROF_UI) "http://$(PPROF_ADDR)/debug/pprof/allocs"
+
+pprof-goroutine: ## Open goroutine pprof UI
+	$(GO) tool pprof -http=$(PPROF_UI) "http://$(PPROF_ADDR)/debug/pprof/goroutine"
+
+pprof-trace: ## Capture 5s execution trace and open trace UI
+	curl -fsSL -o /tmp/bron-trace.out "http://$(PPROF_ADDR)/debug/pprof/trace?seconds=5" && $(GO) tool trace /tmp/bron-trace.out
