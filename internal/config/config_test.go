@@ -153,9 +153,22 @@ func deref(p *string, fallback string) string {
 	return *p
 }
 
-func TestLoadLinkSecret(t *testing.T) {
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+
 	t.Setenv("TEST_ACCESS_KEY", "access-secret-0123456789")
 	t.Setenv("TEST_REFRESH_KEY", "refresh-secret-0123456789")
+	t.Setenv("TEST_LINK_KEY", "link-secret-0123456789")
+	t.Setenv("POSTGRES_HOST", "localhost")
+	t.Setenv("POSTGRES_PORT", "5432")
+	t.Setenv("POSTGRES_USER", "bron")
+	t.Setenv("POSTGRES_DB", "brondb")
+	t.Setenv("POSTGRES_PASSWORD", "bronpass")
+	t.Setenv("REDIS_ADDR", "127.0.0.1:6379")
+}
+
+func TestLoadLinkSecret(t *testing.T) {
+	setRequiredEnv(t)
 
 	writeCfg := func(extra string) string {
 		path := filepath.Join(t.TempDir(), "bron.toml")
@@ -172,12 +185,8 @@ refresh_ttl = "360h"
 	}
 
 	t.Setenv("BRON_CONFIG", writeCfg(""))
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("without link_secret_env: %v", err)
-	}
-	if cfg.LinkSecret != "" {
-		t.Errorf("LinkSecret = %q, want empty", cfg.LinkSecret)
+	if _, err := Load(); err == nil {
+		t.Error("missing link_secret_env accepted")
 	}
 
 	t.Setenv("TEST_LINK_KEY", "short")
@@ -187,7 +196,7 @@ refresh_ttl = "360h"
 	}
 
 	t.Setenv("TEST_LINK_KEY", "link-secret-0123456789")
-	cfg, err = Load()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("valid link secret: %v", err)
 	}
@@ -197,13 +206,13 @@ refresh_ttl = "360h"
 }
 
 func TestLoadRedisConfig(t *testing.T) {
-	t.Setenv("TEST_ACCESS_KEY", "access-secret-0123456789")
-	t.Setenv("TEST_REFRESH_KEY", "refresh-secret-0123456789")
+	setRequiredEnv(t)
 
 	path := filepath.Join(t.TempDir(), "bron.toml")
 	body := `addr = ":8080"
 access_env_key = "TEST_ACCESS_KEY"
 refresh_env_key = "TEST_REFRESH_KEY"
+link_secret_env = "TEST_LINK_KEY"
 access_ttl = "15m"
 refresh_ttl = "360h"
 `
@@ -213,22 +222,15 @@ refresh_ttl = "360h"
 	t.Setenv("BRON_CONFIG", path)
 
 	t.Setenv("REDIS_ADDR", "")
-	t.Setenv("REDIS_PASSWORD", "")
-	t.Setenv("REDIS_DB", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("unset redis env: %v", err)
-	}
-	if cfg.RedisAddr != "" || cfg.RedisPassword != "" || cfg.RedisDB != 0 {
-		t.Fatalf("unexpected redis config: %+v", cfg)
+	if _, err := Load(); err == nil {
+		t.Error("empty REDIS_ADDR accepted")
 	}
 
 	t.Setenv("REDIS_ADDR", "127.0.0.1:6379")
 	t.Setenv("REDIS_PASSWORD", "redispass")
 	t.Setenv("REDIS_DB", "2")
 
-	cfg, err = Load()
+	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("valid redis env: %v", err)
 	}
@@ -241,6 +243,38 @@ refresh_ttl = "360h"
 		if _, err := Load(); err == nil {
 			t.Errorf("REDIS_DB=%q accepted", bad)
 		}
+	}
+}
+
+func TestLoadRequiresPostgresEnv(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bron.toml")
+	body := `addr = ":8080"
+access_env_key = "TEST_ACCESS_KEY"
+refresh_env_key = "TEST_REFRESH_KEY"
+link_secret_env = "TEST_LINK_KEY"
+access_ttl = "15m"
+refresh_ttl = "360h"
+`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []string{
+		"POSTGRES_HOST",
+		"POSTGRES_PORT",
+		"POSTGRES_USER",
+		"POSTGRES_DB",
+		"POSTGRES_PASSWORD",
+	} {
+		t.Run(key, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv("BRON_CONFIG", path)
+			t.Setenv(key, "")
+
+			if _, err := Load(); err == nil {
+				t.Errorf("missing %s accepted", key)
+			}
+		})
 	}
 }
 

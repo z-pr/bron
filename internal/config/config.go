@@ -20,9 +20,6 @@ const (
 	configFileName = "~/.config/bron/bron.toml"
 	minKeyLength   = 20
 
-	DefaultDBHost = "localhost"
-	DefaultDBPort = "5432"
-
 	adminLoginMin    = 3
 	adminLoginMax    = 50
 	adminPasswordMin = 8
@@ -93,11 +90,12 @@ func configFile() string {
 	return configFileName
 }
 
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func requireEnv(key string) (string, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return "", fmt.Errorf("%s is required", key)
 	}
-	return fallback
+	return v, nil
 }
 
 func Load() (Config, error) {
@@ -170,24 +168,43 @@ func Load() (Config, error) {
 	}
 	c.RefreshSecret = refSec
 
-	if tc.LinkSecretEnv != "" {
-		linkSec := os.Getenv(tc.LinkSecretEnv)
-		if len(linkSec) < minKeyLength {
-			return Config{}, fmt.Errorf(
-				"link_secret should be at least %d chars long",
-				minKeyLength,
-			)
-		}
-		c.LinkSecret = linkSec
+	if tc.LinkSecretEnv == "" {
+		return Config{}, fmt.Errorf("link_secret_env property is empty")
 	}
 
-	c.DBUser = os.Getenv("POSTGRES_USER")
-	c.DBName = os.Getenv("POSTGRES_DB")
-	c.DBPassword = os.Getenv("POSTGRES_PASSWORD")
-	c.DBHost = envOr("POSTGRES_HOST", DefaultDBHost)
-	c.DBPort = envOr("POSTGRES_PORT", DefaultDBPort)
+	linkSec := os.Getenv(tc.LinkSecretEnv)
+	if len(linkSec) < minKeyLength {
+		return Config{}, fmt.Errorf(
+			"link_secret should be at least %d chars long",
+			minKeyLength,
+		)
+	}
+	c.LinkSecret = linkSec
 
-	c.RedisAddr = os.Getenv("REDIS_ADDR")
+	if c.DBHost, err = requireEnv("POSTGRES_HOST"); err != nil {
+		return Config{}, err
+	}
+
+	if c.DBPort, err = requireEnv("POSTGRES_PORT"); err != nil {
+		return Config{}, err
+	}
+
+	if c.DBUser, err = requireEnv("POSTGRES_USER"); err != nil {
+		return Config{}, err
+	}
+
+	if c.DBName, err = requireEnv("POSTGRES_DB"); err != nil {
+		return Config{}, err
+	}
+
+	if c.DBPassword, err = requireEnv("POSTGRES_PASSWORD"); err != nil {
+		return Config{}, err
+	}
+
+	if c.RedisAddr, err = requireEnv("REDIS_ADDR"); err != nil {
+		return Config{}, err
+	}
+
 	c.RedisPassword = os.Getenv("REDIS_PASSWORD")
 	if rawDB := os.Getenv("REDIS_DB"); rawDB != "" {
 		db, err := strconv.Atoi(rawDB)
@@ -231,6 +248,7 @@ func adminCredentials(tc tomlConfig) (login, password string, err error) {
 	if tc.AdminEnvLogin == "" && tc.AdminEnvPassword == "" {
 		return "", "", nil
 	}
+
 	if tc.AdminEnvLogin == "" || tc.AdminEnvPassword == "" {
 		return "", "", fmt.Errorf(
 			"admin_env_login and admin_env_password must both be set",
@@ -243,6 +261,7 @@ func adminCredentials(tc tomlConfig) (login, password string, err error) {
 	if login == "" && password == "" {
 		return "", "", nil
 	}
+
 	if login == "" || password == "" {
 		return "", "", fmt.Errorf(
 			"%s and %s must both hold a value",
