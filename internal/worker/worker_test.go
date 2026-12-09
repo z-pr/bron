@@ -122,3 +122,51 @@ func TestRunnerSkipsInvalidJobs(t *testing.T) {
 		t.Fatal("wait() blocked for invalid jobs")
 	}
 }
+
+func TestJobConstructors(t *testing.T) {
+	ctx := context.Background()
+
+	var gotRetention time.Duration
+	jobs := []Job{
+		CompleteExpiredHotelBookings(func(context.Context) (int64, error) { return 1, nil }),
+		DeleteExpiredSessions(func(_ context.Context, d time.Duration) (int64, error) {
+			gotRetention = d
+			return 2, nil
+		}),
+		RevokeExpiredActivationLinks(func(context.Context) (int64, error) { return 3, nil }),
+		PurgeExpiredUsers(func(context.Context) (int64, error) { return 4, nil }),
+	}
+
+	wantNames := []string{
+		"complete_expired_hotel_bookings",
+		"delete_expired_sessions",
+		"revoke_expired_activation_links",
+		"purge_expired_users",
+	}
+
+	for i, j := range jobs {
+		if j.Name != wantNames[i] {
+			t.Errorf("job[%d].Name = %q, want %q", i, j.Name, wantNames[i])
+		}
+		if j.Interval <= 0 || j.Timeout <= 0 {
+			t.Errorf("job[%d] invalid interval/timeout: %v / %v", i, j.Interval, j.Timeout)
+		}
+		n, err := j.Run(ctx)
+		if err != nil || n != int64(i+1) {
+			t.Errorf("job[%d].Run() = (%d, %v), want (%d, nil)", i, n, err, i+1)
+		}
+	}
+
+	if gotRetention != sessionRetention {
+		t.Errorf("retention = %v, want %v", gotRetention, sessionRetention)
+	}
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("DeleteExpiredSessions(nil) should panic")
+			}
+		}()
+		DeleteExpiredSessions(nil)
+	}()
+}

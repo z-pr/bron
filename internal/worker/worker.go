@@ -10,8 +10,15 @@ import (
 
 const defaultTimeout = 30 * time.Second
 
+const fnIsNil = "JobFunc is nil"
+
+type (
+	JobRunFunc    func(context.Context) (int64, error)
+	JobRunFuncDur func(context.Context, time.Duration) (int64, error)
+)
+
 type Job struct {
-	Run func(context.Context) (int64, error)
+	Run JobRunFunc
 
 	Name string
 

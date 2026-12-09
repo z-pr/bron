@@ -4,9 +4,11 @@ package repository
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
 	"uuid"
 
+	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/testutil"
 )
 
@@ -108,5 +110,99 @@ func TestRestoreRejectsExpiredGraceWindow(t *testing.T) {
 	}
 	if err := h.r.RestoreUser(h.ctx, owner, "$argon2id$new"); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("expired grace RestoreUser err = %v, want ErrUserNotFound", err)
+	}
+}
+
+func TestPurgeExpiredUsers(t *testing.T) {
+	h := newHarness(t, liveTTL)
+	activeUser := h.client(t)
+	graceUser := h.client(t)
+	expiredUser := h.client(t)
+
+	expiredProfile, err := h.r.GetUserByIDPurge(h.ctx, expiredUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.r.DeleteUserPurge(h.ctx, graceUser); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.r.DeleteUserPurge(h.ctx, expiredUser); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.p.Exec(
+		h.ctx,
+		"UPDATE users SET purge_at = created_at + interval '1 microsecond' WHERE id = $1",
+		expiredUser,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := h.r.PurgeExpiredUsers(h.ctx)
+	if err != nil {
+		t.Fatalf("PurgeExpiredUsers: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("PurgeExpiredUsers count = %d, want 1", n)
+	}
+
+	n2, err := h.r.PurgeExpiredUsers(h.ctx)
+	if err != nil {
+		t.Fatalf("PurgeExpiredUsers second run: %v", err)
+	}
+	if n2 != 0 {
+		t.Fatalf("PurgeExpiredUsers second run count = %d, want 0", n2)
+	}
+
+	var (
+		firstName string
+		nullPII   bool
+		purged    bool
+	)
+	if err := h.p.QueryRow(
+		h.ctx,
+		`SELECT first_name,
+			email IS NULL AND phone_number IS NULL AND password_hash IS NULL,
+			purged_at IS NOT NULL
+		FROM users WHERE id = $1`,
+		expiredUser,
+	).Scan(&firstName, &nullPII, &purged); err != nil {
+		t.Fatal(err)
+	}
+	if firstName != "Deleted" || !nullPII || !purged {
+		t.Errorf("expired user state = (%q, nullPII=%v, purged=%v)", firstName, nullPII, purged)
+	}
+
+	if sessCount := h.count(t, "SELECT count(*) FROM sessions WHERE principal_id = $1", expiredUser); sessCount != 0 {
+		t.Errorf("expired user sessions = %d, want 0", sessCount)
+	}
+
+	if _, err := h.r.CreateUserWithSession(h.ctx, domain.UserCreateDB{
+		Email:        expiredProfile.Email,
+		Phone:        expiredProfile.Phone,
+		PasswordHash: "$argon2id$reused",
+		Name:         "New Owner",
+	}, testutil.UniqueToken("reuse"), netip.MustParseAddr("203.0.113.20")); err != nil {
+		t.Errorf("re-registering freed email/phone failed: %v", err)
+	}
+
+	if _, err := h.r.GetUserByIDPurge(h.ctx, activeUser); err != nil {
+		t.Errorf("activeUser affected: %v", err)
+	}
+
+	var gracePurged bool
+	if err := h.p.QueryRow(
+		h.ctx,
+		"SELECT purged_at IS NOT NULL FROM users WHERE id = $1",
+		graceUser,
+	).Scan(&gracePurged); err != nil {
+		t.Fatal(err)
+	}
+	if gracePurged {
+		t.Error("graceUser was purged before grace period ended")
+	}
+	if graceSess := h.count(t, "SELECT count(*) FROM sessions WHERE principal_id = $1", graceUser); graceSess != 1 {
+		t.Errorf("graceUser sessions = %d, want 1", graceSess)
 	}
 }

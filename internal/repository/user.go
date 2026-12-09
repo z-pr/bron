@@ -247,3 +247,30 @@ func (r *UserRepository) RestoreUser(
 
 	return tx.Commit(ctx)
 }
+
+func (r *UserRepository) PurgeExpiredUsers(ctx context.Context) (int64, error) {
+	const query = `WITH purged AS (
+		UPDATE users
+		SET email = NULL,
+			phone_number = NULL,
+			password_hash = NULL,
+			first_name = 'Deleted',
+			purged_at = now()
+		WHERE purge_at IS NOT NULL
+			AND purge_at <= now()
+			AND purged_at IS NULL
+		RETURNING id
+	),
+	deleted_sessions AS (
+		DELETE FROM sessions
+		WHERE principal_id IN (SELECT id FROM purged)
+	)
+	SELECT count(*) FROM purged`
+
+	var count int64
+	if err := r.p.QueryRow(ctx, query).Scan(&count); err != nil {
+		return 0, err
+	}
+
+	return count, nil
+}
