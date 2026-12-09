@@ -87,7 +87,7 @@ func (f *fakeAuth) RestoreUser(_ context.Context, id uuid.UUID, passwordHash str
 }
 
 func newAuth(r AuthRepository) AuthService {
-	return NewAuthService(r, "access-secret-for-tests", "refresh-secret-for-tests", 15*time.Minute)
+	return NewAuthService(r, "access-secret-for-tests", "refresh-secret-for-tests", 15*time.Minute, nil)
 }
 
 var testIP = netip.MustParseAddr("203.0.113.7")

@@ -32,6 +32,7 @@ type StaffSessionRepository interface {
 type StaffAuthService struct {
 	staff    StaffCredentialsReader
 	sessions StaffSessionRepository
+	revoker  TokenRevoker
 
 	accessSecret  string
 	refreshSecret string
@@ -45,10 +46,12 @@ func NewStaffAuthService(
 	accessSecret string,
 	refreshSecret string,
 	accessTTL time.Duration,
+	revoker TokenRevoker,
 ) StaffAuthService {
 	return StaffAuthService{
 		staff:         staff,
 		sessions:      sessions,
+		revoker:       revoker,
 		accessSecret:  accessSecret,
 		refreshSecret: refreshSecret,
 		accessTTL:     accessTTL,
@@ -140,14 +143,22 @@ func (s *StaffAuthService) Refresh(
 func (s *StaffAuthService) RevokeSession(
 	ctx context.Context,
 	staffID uuid.UUID,
-	token string,
+	token, jti string,
 ) error {
 	tokenHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
 	if err != nil {
 		return err
 	}
 
-	return s.sessions.RevokeSessionByTokenHash(ctx, staffID, tokenHash)
+	if err := s.sessions.RevokeSessionByTokenHash(ctx, staffID, tokenHash); err != nil {
+		return err
+	}
+
+	if s.revoker != nil && jti != "" {
+		return s.revoker.Revoke(ctx, jti, s.accessTTL)
+	}
+
+	return nil
 }
 
 func newRefreshTokenPair(secret string) (token, hash string, err error) {

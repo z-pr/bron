@@ -26,9 +26,10 @@ func RegisterStaffActivityHandler(
 	s StaffActivityService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/activities", func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleAdmin))
 
 		r.Get("/", listStaffActivities(s))

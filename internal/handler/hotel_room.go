@@ -77,17 +77,18 @@ func RegisterHotelRoomHandler(
 	s HotelRoomService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/{hotel_id}/rooms", func(r chi.Router) {
 		r.Group(func(r chi.Router) {
-			r.Use(router.OptionalAuth(accessSecret))
+			r.Use(router.OptionalAuth(accessSecret, revoker))
 
 			r.Get("/", listHotelRooms(s))
 			r.Get("/{room_id}", getRoomByID(s))
 		})
 
 		r.Group(func(r chi.Router) {
-			r.Use(router.Auth(accessSecret))
+			r.Use(router.Auth(accessSecret, revoker))
 			r.Use(router.RequireRole(domain.RoleAdmin, domain.RoleManager))
 
 			r.Post("/", createRoom(s))

@@ -38,9 +38,10 @@ func RegisterUserRefundHandler(
 	s RefundService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/me/refunds", func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleUser))
 
 		r.Get("/", listMeRefunds(s))
@@ -52,9 +53,10 @@ func RegisterStaffRefundHandler(
 	s RefundService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Group(func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleAdmin, domain.RoleManager))
 
 		r.Get("/refunds", listStaffRefunds(s))

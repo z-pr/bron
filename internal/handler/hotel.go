@@ -121,10 +121,11 @@ func MountHotels(
 	hotels HotelService,
 	rooms HotelRoomService,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/hotels", func(r chi.Router) {
-		RegisterHotelHandler(hotels, r, accessSecret)
-		RegisterHotelRoomHandler(rooms, r, accessSecret)
+		RegisterHotelHandler(hotels, r, accessSecret, revoker)
+		RegisterHotelRoomHandler(rooms, r, accessSecret, revoker)
 	})
 }
 
@@ -132,9 +133,10 @@ func RegisterHotelHandler(
 	s HotelService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Group(func(r chi.Router) {
-		r.Use(router.OptionalAuth(accessSecret))
+		r.Use(router.OptionalAuth(accessSecret, revoker))
 
 		r.Get("/", listHotels(s))
 		r.Get("/{hotel_id}", getHotelByID(s))
@@ -143,7 +145,7 @@ func RegisterHotelHandler(
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleAdmin, domain.RoleManager))
 
 		r.Post("/", createHotel(s))

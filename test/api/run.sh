@@ -16,10 +16,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18-alpine}"
+REDIS_IMAGE="${REDIS_IMAGE:-redis:7-alpine}"
 APP_BIN="${APP_BIN:-build/bron-apitest}"
 HERE="test/api"
 
 CONTAINER_ID=""
+REDIS_CONTAINER_ID=""
 APP_PID=""
 TMP_DIR=""
 
@@ -33,6 +35,9 @@ cleanup() {
 	fi
 	if [[ -n "$CONTAINER_ID" ]]; then
 		docker rm -f "$CONTAINER_ID" >/dev/null 2>&1 || true
+	fi
+	if [[ -n "$REDIS_CONTAINER_ID" ]]; then
+		docker rm -f "$REDIS_CONTAINER_ID" >/dev/null 2>&1 || true
 	fi
 	if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
 		rm -rf "$TMP_DIR"
@@ -113,6 +118,31 @@ else
 fi
 
 export POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD
+
+if [[ -n "${REDIS_ADDR:-}" ]]; then
+	log "using external redis at ${REDIS_ADDR}"
+else
+	command -v docker >/dev/null 2>&1 || {
+		log "docker not found and REDIS_ADDR not set."
+		exit 1
+	}
+	REDIS_CONTAINER_ID=$(docker run -d --rm \
+		-p 127.0.0.1::6379 \
+		"$REDIS_IMAGE")
+	REDIS_PORT=$(docker port "$REDIS_CONTAINER_ID" 6379/tcp | head -1 | sed 's/.*://')
+	REDIS_ADDR="127.0.0.1:${REDIS_PORT}"
+	log "started ${REDIS_IMAGE} on port ${REDIS_PORT}"
+
+	deadline=$((SECONDS + 30))
+	while ((SECONDS < deadline)); do
+		if docker exec "$REDIS_CONTAINER_ID" redis-cli ping >/dev/null 2>&1; then
+			break
+		fi
+		sleep 0.3
+	done
+fi
+
+export REDIS_ADDR
 
 # --- application -------------------------------------------------------------
 

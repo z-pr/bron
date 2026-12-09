@@ -46,6 +46,7 @@ func (stubAuthService) RevokeSession(
 	context.Context,
 	uuid.UUID,
 	string,
+	string,
 ) error {
 	return nil
 }
@@ -157,6 +158,7 @@ func (stubStaffAuthService) RevokeSession(
 	context.Context,
 	uuid.UUID,
 	string,
+	string,
 ) error {
 	return nil
 }
@@ -165,9 +167,9 @@ func TestUserAndStaffRoleGuards(t *testing.T) {
 	const secret = "test-access-secret-0123456789abcdef"
 
 	r := chi.NewRouter()
-	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret)
+	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret, nil)
 	r.Route("/staff", func(r chi.Router) {
-		RegisterStaffHandler(stubStaffAuthService{}, nil, nil, r, secret)
+		RegisterStaffHandler(stubStaffAuthService{}, nil, nil, r, secret, nil)
 	})
 
 	id := uuid.New()
@@ -224,7 +226,7 @@ func TestTopUpMeValidationAndRoleGuard(t *testing.T) {
 	const secret = "test-access-secret-0123456789abcdef"
 
 	r := chi.NewRouter()
-	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret)
+	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret, nil)
 
 	id := uuid.New()
 	userTok, err := cred.GenerateToken(id, domain.RoleUser, time.Minute, secret)

@@ -47,9 +47,10 @@ func RegisterMeHandler(
 	s MeService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/me", func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleUser))
 
 		r.Get("/", getMe(s))
@@ -90,6 +91,14 @@ func claimsOf(r *http.Request) (uuid.UUID, bool) {
 	}
 
 	return id, true
+}
+
+func jtiOf(r *http.Request) string {
+	claims, ok := router.ClaimsFromContext(r.Context())
+	if !ok || claims == nil {
+		return ""
+	}
+	return claims.ID
 }
 
 func getMe(s MeService) http.HandlerFunc {

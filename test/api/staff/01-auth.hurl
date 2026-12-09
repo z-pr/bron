@@ -68,6 +68,10 @@ Authorization: Bearer {{admin_access_2}}
 Refresh-Token: {{admin_refresh_2}}
 HTTP 204
 
+GET {{STAFF_URL}}/me
+Authorization: Bearer {{admin_access_2}}
+HTTP 401
+
 POST {{STAFF_URL}}/auth/refresh
 {
   "refresh_token": "{{admin_refresh_2}}"

@@ -22,7 +22,7 @@ type StaffAuthService interface {
 	) (domain.TokenResponse, error)
 
 	Refresh(context.Context, string) (domain.TokenResponse, error)
-	RevokeSession(context.Context, uuid.UUID, string) error
+	RevokeSession(context.Context, uuid.UUID, string, string) error
 }
 
 type StaffService interface {
@@ -107,12 +107,13 @@ func MountStaff(
 	activities StaffActivityService,
 	refunds RefundService,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/staff", func(r chi.Router) {
-		RegisterStaffHandler(auth, staff, users, r, accessSecret)
-		RegisterActivationLinkHandler(links, r, accessSecret)
-		RegisterStaffActivityHandler(activities, r, accessSecret)
-		RegisterStaffRefundHandler(refunds, r, accessSecret)
+		RegisterStaffHandler(auth, staff, users, r, accessSecret, revoker)
+		RegisterActivationLinkHandler(links, r, accessSecret, revoker)
+		RegisterStaffActivityHandler(activities, r, accessSecret, revoker)
+		RegisterStaffRefundHandler(refunds, r, accessSecret, revoker)
 	})
 }
 
@@ -122,18 +123,19 @@ func RegisterStaffHandler(
 	users StaffUserService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", staffLogin(auth))
 		r.Post("/refresh", staffRefresh(auth))
 		r.With(
-			router.Auth(accessSecret),
+			router.Auth(accessSecret, revoker),
 			router.RequireRole(domain.RoleAdmin, domain.RoleManager),
 		).Get("/logout", staffLogout(auth))
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleAdmin, domain.RoleManager))
 
 		r.Route("/me", func(r chi.Router) {
@@ -160,7 +162,7 @@ func RegisterStaffHandler(
 	})
 
 	r.Group(func(r chi.Router) {
-		r.Use(router.Auth(accessSecret))
+		r.Use(router.Auth(accessSecret, revoker))
 		r.Use(router.RequireRole(domain.RoleAdmin))
 
 		r.Post("/", createStaff(staff))
@@ -249,7 +251,7 @@ func staffLogout(s StaffAuthService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.RevokeSession(ctx, uID, refTok); err != nil {
+		if err := s.RevokeSession(ctx, uID, refTok, jtiOf(r)); err != nil {
 			writeError(w, r, err)
 			return
 		}

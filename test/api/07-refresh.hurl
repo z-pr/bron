@@ -142,10 +142,14 @@ Content-Type: application/json
 HTTP 401
 
 
+GET {{USERS_URL}}/me
+Authorization: Bearer {{second_access}}
+
+HTTP 401
+
+
 GET {{USERS_URL}}/auth/logout
 Authorization: Bearer {{second_access}}
 Refresh-Token: {{third_refresh}}
 
-HTTP 404
-[Asserts]
-jsonpath "$.error.code" == "session_not_found"
+HTTP 401

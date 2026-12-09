@@ -32,7 +32,7 @@ type AuthService interface {
 
 	Refresh(context.Context, string) (domain.TokenResponse, error)
 
-	RevokeSession(context.Context, uuid.UUID, string) error
+	RevokeSession(context.Context, uuid.UUID, string, string) error
 	Restore(context.Context, domain.UserRestoreRequest) error
 }
 
@@ -42,11 +42,12 @@ func MountUsers(
 	me MeService,
 	refunds RefundService,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/users", func(r chi.Router) {
-		RegisterAuthHandler(auth, r, accessSecret)
-		RegisterMeHandler(me, r, accessSecret)
-		RegisterUserRefundHandler(refunds, r, accessSecret)
+		RegisterAuthHandler(auth, r, accessSecret, revoker)
+		RegisterMeHandler(me, r, accessSecret, revoker)
+		RegisterUserRefundHandler(refunds, r, accessSecret, revoker)
 	})
 }
 
@@ -54,6 +55,7 @@ func RegisterAuthHandler(
 	s AuthService,
 	r chi.Router,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", login(s))
@@ -63,7 +65,7 @@ func RegisterAuthHandler(
 		r.Post("/restore", restore(s))
 
 		r.With(
-			router.Auth(accessSecret),
+			router.Auth(accessSecret, revoker),
 			router.RequireRole(domain.RoleUser),
 		).Get("/logout", logout(s))
 	})
@@ -99,7 +101,7 @@ func logout(s AuthService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.RevokeSession(ctx, uID, refTok); err != nil {
+		if err := s.RevokeSession(ctx, uID, refTok, jtiOf(r)); err != nil {
 			writeError(w, r, err)
 			return
 		}

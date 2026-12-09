@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/z-pr/bron/internal/cache"
 	"github.com/z-pr/bron/internal/config"
 	"github.com/z-pr/bron/internal/handler"
 	"github.com/z-pr/bron/internal/logger"
@@ -25,24 +26,12 @@ import (
 	"github.com/z-pr/bron/internal/worker"
 )
 
-const (
-	staffActivationLinkTTL = 24 * time.Hour
-	sessionRetention       = 10 * 24 * time.Hour
-
-	workerBookingCompleteInterval = 15 * time.Minute
-	workerSessionCleanupInterval  = time.Hour
-	workerLinkExpireInterval      = 15 * time.Minute
-	workerJobTimeout              = 30 * time.Second
-)
+const staffActivationLinkTTL = 24 * time.Hour
 
 func Run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
-	}
-
-	if cfg.LinkSecret == "" {
-		return fmt.Errorf("link_secret is required")
 	}
 
 	if _, err := logger.Init(cfg.LogLevel, cfg.LogFormat); err != nil {
@@ -65,6 +54,20 @@ func Run() error {
 	if err := storage.Migrate(pp); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
+
+	rc, err := storage.NewRedisClient(
+		ctx,
+		cfg.RedisAddr,
+		cfg.RedisPassword,
+		cfg.RedisDB,
+	)
+	if err != nil {
+		return fmt.Errorf("redis client: %w", err)
+	}
+	defer rc.Close()
+
+	jtiStore := cache.NewJTIStore(rc)
+	hotelCache := cache.NewHotelCache(rc)
 
 	r := router.New(cfg.RateLimit)
 	s := server.New(cfg.Addr, r)
@@ -96,6 +99,7 @@ func Run() error {
 		cfg.AccessSecret,
 		cfg.RefreshSecret,
 		cfg.AccessTTL,
+		&jtiStore,
 	)
 
 	us := service.NewUserService(&ur)
@@ -106,6 +110,7 @@ func Run() error {
 		cfg.AccessSecret,
 		cfg.RefreshSecret,
 		cfg.AccessTTL,
+		&jtiStore,
 	)
 
 	ss := service.NewStaffService(
@@ -126,42 +131,38 @@ func Run() error {
 	)
 
 	act := service.NewStaffActivityService(&sar)
-	hs := service.NewHotelService(&hr, &act)
+	hs := service.NewHotelService(&hr, &act, &hotelCache)
 	hrs := service.NewHotelRoomService(&hr, &act)
 	bs := service.NewBookingService(&br)
 	rs := service.NewRefundService(&rr)
 
 	r.Route("/api/v1", func(r chi.Router) {
-		handler.MountUsers(r, &as, &us, &rs, cfg.AccessSecret)
-		handler.MountStaff(r, &sas, &ss, &us, &als, &act, &rs, cfg.AccessSecret)
-		handler.MountHotels(r, &hs, &hrs, cfg.AccessSecret)
-		handler.MountBookings(r, &bs, cfg.AccessSecret)
+		handler.MountUsers(r, &as, &us, &rs, cfg.AccessSecret, &jtiStore)
+
+		handler.MountStaff(
+			r,
+			&sas,
+			&ss,
+			&us,
+			&als,
+			&act,
+			&rs,
+			cfg.AccessSecret,
+			&jtiStore,
+		)
+
+		handler.MountHotels(r, &hs, &hrs, cfg.AccessSecret, &jtiStore)
+		handler.MountBookings(r, &bs, cfg.AccessSecret, &jtiStore)
 	})
 
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
 
 	waitWorkers := worker.New(
-		worker.Job{
-			Name:     "complete_expired_hotel_bookings",
-			Interval: workerBookingCompleteInterval,
-			Timeout:  workerJobTimeout,
-			Run:      br.CompleteExpiredHotelBookings,
-		},
-		worker.Job{
-			Name:     "delete_expired_sessions",
-			Interval: workerSessionCleanupInterval,
-			Timeout:  workerJobTimeout,
-			Run: func(ctx context.Context) (int64, error) {
-				return ur.DeleteExpiredSessions(ctx, sessionRetention)
-			},
-		},
-		worker.Job{
-			Name:     "revoke_expired_activation_links",
-			Interval: workerLinkExpireInterval,
-			Timeout:  workerJobTimeout,
-			Run:      alr.RevokeExpiredActivationLinks,
-		},
+		worker.CompleteExpiredHotelBookings(br.CompleteExpiredHotelBookings),
+		worker.DeleteExpiredSessions(ur.DeleteExpiredSessions),
+		worker.RevokeExpiredActivationLinks(alr.RevokeExpiredActivationLinks),
+		worker.PurgeExpiredUsers(ur.PurgeExpiredUsers),
 	).Start(workerCtx)
 
 	var pprofServer *server.Server

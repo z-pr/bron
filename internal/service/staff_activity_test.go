@@ -296,7 +296,7 @@ func TestHotelServiceRecordsActivities(t *testing.T) {
 		classID:       classID,
 	}
 	rec := &fakeActivityRecorder{}
-	svc := NewHotelService(repo, rec)
+	svc := NewHotelService(repo, rec, nil)
 	ctx := context.Background()
 
 	gotHotelID, err := svc.CreateHotel(ctx, actorID, domain.HotelCreate{

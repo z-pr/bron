@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -124,7 +125,7 @@ func TestAuthThenRequireRole(t *testing.T) {
 		{name: "expired token", bearer: "Bearer " + expiredToken(t), want: http.StatusUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := Auth(testSecret)(RequireRole(domain.RoleAdmin)(http.HandlerFunc(ok)))
+			h := Auth(testSecret, nil)(RequireRole(domain.RoleAdmin)(http.HandlerFunc(ok)))
 
 			req := httptest.NewRequest(http.MethodGet, "/admin/x", nil)
 			if tc.bearer != "" {
@@ -179,4 +180,64 @@ func expiredToken(t *testing.T) string {
 	}
 
 	return raw
+}
+
+type stubRevocationChecker struct {
+	revoked bool
+	err     error
+}
+
+func (s stubRevocationChecker) IsRevoked(context.Context, string) (bool, error) {
+	return s.revoked, s.err
+}
+
+func TestAuthRejectsRevokedJTI(t *testing.T) {
+	tok := tokenFor(t, domain.RoleUser)
+
+	for _, tc := range []struct {
+		name    string
+		checker RevocationChecker
+		want    int
+	}{
+		{name: "active", checker: stubRevocationChecker{revoked: false}, want: http.StatusOK},
+		{name: "revoked", checker: stubRevocationChecker{revoked: true}, want: http.StatusUnauthorized},
+		{name: "checker error fails closed", checker: stubRevocationChecker{err: errors.New("redis down")}, want: http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := Auth(testSecret, tc.checker)(http.HandlerFunc(ok))
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("Authorization", "Bearer "+tok)
+
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestOptionalAuthIgnoresRevokedJTI(t *testing.T) {
+	tok := tokenFor(t, domain.RoleUser)
+
+	var hasClaims bool
+	h := OptionalAuth(testSecret, stubRevocationChecker{revoked: true})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, hasClaims = ClaimsFromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if hasClaims {
+		t.Fatal("revoked token should not attach claims in OptionalAuth")
+	}
 }

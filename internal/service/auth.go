@@ -14,7 +14,8 @@ import (
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type AuthService struct {
-	r AuthRepository
+	r       AuthRepository
+	revoker TokenRevoker
 
 	accessSecret  string
 	refreshSecret string
@@ -27,8 +28,15 @@ func NewAuthService(
 	accessSecret string,
 	refreshSecret string,
 	accessTTL time.Duration,
+	revoker TokenRevoker,
 ) AuthService {
-	return AuthService{r, accessSecret, refreshSecret, accessTTL}
+	return AuthService{
+		r:             r,
+		revoker:       revoker,
+		accessSecret:  accessSecret,
+		refreshSecret: refreshSecret,
+		accessTTL:     accessTTL,
+	}
 }
 
 func (s *AuthService) Login(
@@ -145,14 +153,22 @@ func (s *AuthService) Refresh(
 func (s *AuthService) RevokeSession(
 	ctx context.Context,
 	userID uuid.UUID,
-	token string,
+	token, jti string,
 ) error {
 	tokenHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
 	if err != nil {
 		return err
 	}
 
-	return s.r.RevokeSessionByTokenHash(ctx, userID, tokenHash)
+	if err := s.r.RevokeSessionByTokenHash(ctx, userID, tokenHash); err != nil {
+		return err
+	}
+
+	if s.revoker != nil && jti != "" {
+		return s.revoker.Revoke(ctx, jti, s.accessTTL)
+	}
+
+	return nil
 }
 
 func (s *AuthService) Restore(

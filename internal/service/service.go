@@ -5,10 +5,15 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"time"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
 )
+
+type TokenRevoker interface {
+	Revoke(context.Context, string, time.Duration) error
+}
 
 type AuthRepository interface {
 	GetCredentials(context.Context, string) (domain.UserCredentials, error)

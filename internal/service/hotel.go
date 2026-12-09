@@ -2,10 +2,31 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
 )
+
+type HotelCache interface {
+	GetHotel(context.Context, uuid.UUID) (domain.Hotel, bool, error)
+	SetHotel(context.Context, domain.Hotel) error
+	GetHotels(
+		context.Context,
+		uint64,
+		uint64,
+		domain.HotelFilter,
+	) ([]domain.Hotel, bool, error)
+	SetHotels(
+		context.Context,
+		uint64,
+		uint64,
+		domain.HotelFilter,
+		[]domain.Hotel,
+	) error
+	InvalidateHotel(context.Context, uuid.UUID) error
+	InvalidateHotelsList(context.Context) error
+}
 
 type HotelRepository interface {
 	CreateHotel(context.Context, domain.HotelCreate) (uuid.UUID, error)
@@ -56,15 +77,17 @@ type HotelRepository interface {
 }
 
 type HotelService struct {
-	r   HotelRepository
-	act ActivityRecorder
+	r     HotelRepository
+	act   ActivityRecorder
+	cache HotelCache
 }
 
 func NewHotelService(
 	r HotelRepository,
 	act ActivityRecorder,
+	cache HotelCache,
 ) HotelService {
-	return HotelService{r: r, act: act}
+	return HotelService{r: r, act: act, cache: cache}
 }
 
 func (s *HotelService) CreateHotel(
@@ -77,6 +100,12 @@ func (s *HotelService) CreateHotel(
 	id, err := s.r.CreateHotel(ctx, c)
 	if err != nil {
 		return uuid.Nil(), err
+	}
+
+	if s.cache != nil {
+		if err := s.cache.InvalidateHotelsList(ctx); err != nil {
+			slog.Warn("hotel list cache invalidation failed", "err", err)
+		}
 	}
 
 	if s.act != nil {
@@ -106,6 +135,12 @@ func (s *HotelService) UpdateHotel(
 		return err
 	}
 
+	if s.cache != nil {
+		if err := s.cache.InvalidateHotel(ctx, id); err != nil {
+			slog.Warn("hotel cache invalidation failed", "err", err)
+		}
+	}
+
 	if s.act != nil {
 		s.act.Record(ctx, domain.StaffActivityCreate{
 			StaffID:    actorID,
@@ -123,7 +158,27 @@ func (s *HotelService) GetHotelByID(
 	ctx context.Context,
 	id uuid.UUID,
 ) (domain.Hotel, error) {
-	return s.r.GetHotelByID(ctx, id)
+	if s.cache != nil {
+		h, ok, err := s.cache.GetHotel(ctx, id)
+		if err != nil {
+			slog.Warn("hotel cache get failed", "err", err)
+		} else if ok {
+			return h, nil
+		}
+	}
+
+	h, err := s.r.GetHotelByID(ctx, id)
+	if err != nil {
+		return domain.Hotel{}, err
+	}
+
+	if s.cache != nil {
+		if err := s.cache.SetHotel(ctx, h); err != nil {
+			slog.Warn("hotel cache set failed", "err", err)
+		}
+	}
+
+	return h, nil
 }
 
 func (s *HotelService) GetHotelByIDForStaff(
@@ -138,7 +193,27 @@ func (s *HotelService) GetHotels(
 	offset, limit uint64,
 	f domain.HotelFilter,
 ) ([]domain.Hotel, error) {
-	return s.r.GetHotels(ctx, offset, limit, f)
+	if s.cache != nil {
+		hotels, ok, err := s.cache.GetHotels(ctx, offset, limit, f)
+		if err != nil {
+			slog.Warn("hotels cache get failed", "err", err)
+		} else if ok {
+			return hotels, nil
+		}
+	}
+
+	hotels, err := s.r.GetHotels(ctx, offset, limit, f)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.cache != nil {
+		if err := s.cache.SetHotels(ctx, offset, limit, f, hotels); err != nil {
+			slog.Warn("hotels cache set failed", "err", err)
+		}
+	}
+
+	return hotels, nil
 }
 
 func (s *HotelService) GetHotelsForStaff(
@@ -156,6 +231,12 @@ func (s *HotelService) SetHotelStatus(
 ) error {
 	if err := s.r.SetHotelStatus(ctx, id, status); err != nil {
 		return err
+	}
+
+	if s.cache != nil {
+		if err := s.cache.InvalidateHotel(ctx, id); err != nil {
+			slog.Warn("hotel cache invalidation failed", "err", err)
+		}
 	}
 
 	if s.act != nil {

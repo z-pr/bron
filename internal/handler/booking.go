@@ -68,10 +68,11 @@ func MountBookings(
 	r chi.Router,
 	s BookingService,
 	accessSecret string,
+	revoker router.RevocationChecker,
 ) {
 	r.Route("/bookings", func(r chi.Router) {
 		r.Group(func(r chi.Router) {
-			r.Use(router.Auth(accessSecret))
+			r.Use(router.Auth(accessSecret, revoker))
 			r.Use(router.RequireRole(domain.RoleUser))
 
 			r.Get("/me", listUserBookings(s))
@@ -81,7 +82,7 @@ func MountBookings(
 		})
 
 		r.Group(func(r chi.Router) {
-			r.Use(router.Auth(accessSecret))
+			r.Use(router.Auth(accessSecret, revoker))
 			r.Use(router.RequireRole(domain.RoleAdmin, domain.RoleManager))
 
 			r.Get("/", listBookings(s))

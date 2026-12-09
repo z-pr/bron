@@ -88,6 +88,7 @@ func TestStaffAuthLoginIssuesRoleTokenAndHashedSession(t *testing.T) {
 			"access-secret-for-tests",
 			"refresh-secret-for-tests",
 			15*time.Minute,
+			nil,
 		)
 
 		tr, err := s.StaffLogin(context.Background(), ip, "staff1", "secretpass")
@@ -123,6 +124,7 @@ func TestStaffAuthLoginErrorsDoNotCreateSession(t *testing.T) {
 			"access-secret-for-tests",
 			"refresh-secret-for-tests",
 			15*time.Minute,
+			nil,
 		)
 
 		if _, err := s.StaffLogin(context.Background(), ip, "staff1", "wrongpass1"); !errors.Is(err, ErrInvalidCredentials) {
@@ -141,6 +143,7 @@ func TestStaffAuthLoginErrorsDoNotCreateSession(t *testing.T) {
 			"access-secret-for-tests",
 			"refresh-secret-for-tests",
 			15*time.Minute,
+			nil,
 		)
 
 		if _, err := s.StaffLogin(context.Background(), ip, "missing", "secretpass"); !errors.Is(err, repository.ErrStaffNotFound) {
@@ -152,15 +155,30 @@ func TestStaffAuthLoginErrorsDoNotCreateSession(t *testing.T) {
 	})
 }
 
+type fakeTokenRevoker struct {
+	gotJTI string
+	gotTTL time.Duration
+	calls  int
+}
+
+func (f *fakeTokenRevoker) Revoke(_ context.Context, jti string, ttl time.Duration) error {
+	f.calls++
+	f.gotJTI = jti
+	f.gotTTL = ttl
+	return nil
+}
+
 func TestStaffAuthRefreshAndRevoke(t *testing.T) {
 	id := uuid.MustParse("01a23d75-d9bf-71b2-b933-1b35c5a9b642")
 	sessions := &fakeStaffSessions{refreshID: id, refreshRole: domain.RoleAdmin}
+	revoker := &fakeTokenRevoker{}
 	s := NewStaffAuthService(
 		&fakeStaffCreds{},
 		sessions,
 		"access-secret-for-tests",
 		"refresh-secret-for-tests",
 		15*time.Minute,
+		revoker,
 	)
 
 	tr, err := s.Refresh(context.Background(), "old-refresh")
@@ -174,7 +192,7 @@ func TestStaffAuthRefreshAndRevoke(t *testing.T) {
 		t.Fatalf("empty role err = %v, want ErrPrincipalWithoutRole", err)
 	}
 
-	if err := s.RevokeSession(context.Background(), id, "plain-refresh"); err != nil {
+	if err := s.RevokeSession(context.Background(), id, "plain-refresh", "jti-123"); err != nil {
 		t.Fatalf("RevokeSession: %v", err)
 	}
 	wantHash, err := cred.RefreshTokenHash("plain-refresh", "refresh-secret-for-tests")
@@ -183,5 +201,8 @@ func TestStaffAuthRefreshAndRevoke(t *testing.T) {
 	}
 	if sessions.revokedOwner != id || sessions.revokedHash != wantHash {
 		t.Errorf("revoked = (%v, %q), want (%v, %q)", sessions.revokedOwner, sessions.revokedHash, id, wantHash)
+	}
+	if revoker.calls != 1 || revoker.gotJTI != "jti-123" || revoker.gotTTL != 15*time.Minute {
+		t.Errorf("revoker = %+v", revoker)
 	}
 }
