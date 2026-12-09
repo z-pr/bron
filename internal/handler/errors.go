@@ -26,8 +26,10 @@ type Error struct {
 	Err     error
 	Code    string
 	Message string
-	Fields  []FieldError
-	Kind    Kind
+
+	Fields []FieldError
+
+	Kind Kind
 }
 
 type FieldError struct {
@@ -103,7 +105,11 @@ const (
 
 var (
 	errInternal           = newError(Internal, codeInternal, msgInternal)
-	errInvalidCredentials = newError(Unauthenticated, codeInvalidCredentials, msgInvalidCredentials)
+	errInvalidCredentials = newError(
+		Unauthenticated,
+		codeInvalidCredentials,
+		msgInvalidCredentials,
+	)
 )
 
 func invalidFields(fields ...FieldError) *Error {
