@@ -243,3 +243,33 @@ refresh_ttl = "360h"
 		}
 	}
 }
+
+func TestValidatePprofAddr(t *testing.T) {
+	for _, valid := range []string{
+		"",
+		"127.0.0.1:6060",
+		"[::1]:6060",
+		"localhost:6060",
+	} {
+		got, err := validatePprofAddr(valid)
+		if err != nil {
+			t.Errorf("validatePprofAddr(%q) unexpected error: %v", valid, err)
+		}
+		if got != valid {
+			t.Errorf("validatePprofAddr(%q) = %q, want %q", valid, got, valid)
+		}
+	}
+
+	for _, invalid := range []string{
+		":6060",
+		"0.0.0.0:6060",
+		"192.168.1.10:6060",
+		"example.com:6060",
+		"127.0.0.1",
+		"not-an-addr",
+	} {
+		if _, err := validatePprofAddr(invalid); err == nil {
+			t.Errorf("validatePprofAddr(%q) accepted, want error", invalid)
+		}
+	}
+}

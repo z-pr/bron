@@ -4,6 +4,8 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,7 +44,8 @@ type Config struct {
 	AccessSecret  string
 	LinkSecret    string
 
-	Addr string
+	Addr      string
+	PprofAddr string
 
 	AdminPassword string
 	AdminLogin    string
@@ -59,7 +62,8 @@ type Config struct {
 }
 
 type tomlConfig struct {
-	Addr string `toml:"addr"`
+	Addr      string `toml:"addr"`
+	PprofAddr string `toml:"pprof_addr"`
 
 	AccessEnvKey  string `toml:"access_env_key"`
 	RefreshEnvKey string `toml:"refresh_env_key"`
@@ -133,6 +137,12 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("addr property is empty")
 	}
 	c.Addr = tc.Addr
+
+	pprofAddr, err := validatePprofAddr(tc.PprofAddr)
+	if err != nil {
+		return Config{}, err
+	}
+	c.PprofAddr = pprofAddr
 
 	if tc.AccessEnvKey == "" {
 		return Config{}, fmt.Errorf("access_env_key property is empty")
@@ -264,4 +274,27 @@ func adminCredentials(tc tomlConfig) (login, password string, err error) {
 	}
 
 	return login, password, nil
+}
+
+func validatePprofAddr(addr string) (string, error) {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return "", nil
+	}
+
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return "", fmt.Errorf("pprof_addr must be host:port")
+	}
+
+	if host == "localhost" {
+		return addr, nil
+	}
+
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsLoopback() {
+		return "", fmt.Errorf("pprof_addr must bind a loopback address")
+	}
+
+	return addr, nil
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"time"
 )
 
@@ -21,6 +22,30 @@ func New(addr string, h http.Handler) Server {
 			WriteTimeout:   time.Second * 5,
 			IdleTimeout:    time.Minute,
 			MaxHeaderBytes: 1 << 10,
+			ErrorLog: slog.NewLogLogger(
+				slog.Default().Handler(),
+				slog.LevelError,
+			),
+		},
+	}
+}
+
+func NewPprof(addr string) Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+
+	return Server{
+		s: &http.Server{
+			Addr:              addr,
+			Handler:           mux,
+			ReadHeaderTimeout: time.Second * 5,
+			WriteTimeout:      time.Minute * 2,
+			IdleTimeout:       time.Minute,
+			MaxHeaderBytes:    1 << 10,
 			ErrorLog: slog.NewLogLogger(
 				slog.Default().Handler(),
 				slog.LevelError,
