@@ -35,7 +35,7 @@ func Run() error {
 		return err
 	}
 
-	if _, err := logger.Init(cfg.LogLevel, cfg.LogFormat); err != nil {
+	if _, err := logger.Init(cfg.Log.Level, cfg.Log.Format); err != nil {
 		return err
 	}
 
@@ -58,9 +58,9 @@ func Run() error {
 
 	rc, err := storage.NewRedisClient(
 		ctx,
-		cfg.RedisAddr,
-		cfg.RedisPassword,
-		cfg.RedisDB,
+		cfg.Redis.Addr,
+		cfg.Redis.Password,
+		cfg.Redis.DB,
 	)
 	if err != nil {
 		return fmt.Errorf("redis client: %w", err)
@@ -70,10 +70,21 @@ func Run() error {
 	jtiStore := cache.NewJTIStore(rc)
 	hotelCache := cache.NewHotelCache(rc)
 
-	r := router.New(cfg.RateLimit)
-	s := server.New(cfg.Addr, r)
+	r := router.New(router.RateLimits{
+		Disabled:      cfg.RateLimits.Disabled,
+		Default:       cfg.RateLimits.Default,
+		Health:        cfg.RateLimits.Health,
+		Docs:          cfg.RateLimits.Docs,
+		Login:         cfg.RateLimits.Login,
+		Register:      cfg.RateLimits.Register,
+		AuthSensitive: cfg.RateLimits.AuthSensitive,
+		Refresh:       cfg.RateLimits.Refresh,
+		Write:         cfg.RateLimits.Write,
+	})
 
-	ur := repository.NewUserRepository(pp, cfg.RefreshTTL)
+	s := server.New(cfg.Server.Addr, r)
+
+	ur := repository.NewUserRepository(pp, cfg.Auth.RefreshTTL)
 	sr := repository.NewStaffRepository(pp)
 	alr := repository.NewActivationLinkRepository(pp)
 	hr := repository.NewHotelRepository(pp)
@@ -84,8 +95,8 @@ func Run() error {
 	seeded, err := service.EnsureAdmin(
 		ctx,
 		&sr,
-		cfg.AdminLogin,
-		cfg.AdminPassword,
+		cfg.Admin.Login,
+		cfg.Admin.Password,
 	)
 	if err != nil {
 		return fmt.Errorf("seed admin: %w", err)
@@ -97,9 +108,9 @@ func Run() error {
 
 	as := service.NewAuthService(
 		&ur,
-		cfg.AccessSecret,
-		cfg.RefreshSecret,
-		cfg.AccessTTL,
+		cfg.Auth.AccessSecret,
+		cfg.Auth.RefreshSecret,
+		cfg.Auth.AccessTTL,
 		&jtiStore,
 	)
 
@@ -108,9 +119,9 @@ func Run() error {
 	sas := service.NewStaffAuthService(
 		&sr,
 		&ur,
-		cfg.AccessSecret,
-		cfg.RefreshSecret,
-		cfg.AccessTTL,
+		cfg.Auth.AccessSecret,
+		cfg.Auth.RefreshSecret,
+		cfg.Auth.AccessTTL,
 		&jtiStore,
 	)
 
@@ -118,17 +129,17 @@ func Run() error {
 		&sr,
 		&alr,
 		staffActivationLinkTTL,
-		cfg.LinkSecret,
+		cfg.Auth.LinkSecret,
 	)
 
 	als := service.NewActivationLinkService(
 		&alr,
 		&ur,
-		cfg.LinkSecret,
-		cfg.AccessSecret,
-		cfg.RefreshSecret,
+		cfg.Auth.LinkSecret,
+		cfg.Auth.AccessSecret,
+		cfg.Auth.RefreshSecret,
 		staffActivationLinkTTL,
-		cfg.AccessTTL,
+		cfg.Auth.AccessTTL,
 	)
 
 	act := service.NewStaffActivityService(&sar)
@@ -140,7 +151,7 @@ func Run() error {
 	openapi.Mount(r)
 
 	r.Route("/api/v1", func(r chi.Router) {
-		handler.MountUsers(r, &as, &us, &rs, cfg.AccessSecret, &jtiStore)
+		handler.MountUsers(r, &as, &us, &rs, cfg.Auth.AccessSecret, &jtiStore)
 
 		handler.MountStaff(
 			r,
@@ -150,12 +161,12 @@ func Run() error {
 			&als,
 			&act,
 			&rs,
-			cfg.AccessSecret,
+			cfg.Auth.AccessSecret,
 			&jtiStore,
 		)
 
-		handler.MountHotels(r, &hs, &hrs, cfg.AccessSecret, &jtiStore)
-		handler.MountBookings(r, &bs, cfg.AccessSecret, &jtiStore)
+		handler.MountHotels(r, &hs, &hrs, cfg.Auth.AccessSecret, &jtiStore)
+		handler.MountBookings(r, &bs, cfg.Auth.AccessSecret, &jtiStore)
 	})
 
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
@@ -169,11 +180,11 @@ func Run() error {
 	).Start(workerCtx)
 
 	var pprofServer *server.Server
-	if cfg.PprofAddr != "" {
-		ps := server.NewPprof(cfg.PprofAddr)
+	if cfg.Server.PprofAddr != "" {
+		ps := server.NewPprof(cfg.Server.PprofAddr)
 		pprofServer = &ps
 		go func() {
-			slog.Info("pprof listening", "addr", cfg.PprofAddr)
+			slog.Info("pprof listening", "addr", cfg.Server.PprofAddr)
 			if err := ps.Start(); err != nil &&
 				!errors.Is(err, http.ErrServerClosed) {
 				slog.Error("pprof server failed", "err", err)
@@ -231,10 +242,10 @@ func Run() error {
 func dsn(cfg config.Config) string {
 	return fmt.Sprintf(
 		"postgres://%s:%s@%s:%s/%s?sslmode=disable",
-		cfg.DBUser,
-		cfg.DBPassword,
-		cfg.DBHost,
-		cfg.DBPort,
-		cfg.DBName,
+		cfg.DB.User,
+		cfg.DB.Password,
+		cfg.DB.Host,
+		cfg.DB.Port,
+		cfg.DB.Name,
 	)
 }

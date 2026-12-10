@@ -40,7 +40,7 @@ func TestSpecValidYAMLAndStructure(t *testing.T) {
 }
 
 func TestSpecMatchesRouterRoutes(t *testing.T) {
-	r := router.New(0)
+	r := router.New(router.RateLimits{Disabled: true})
 	r.Route("/api/v1", func(r chi.Router) {
 		handler.MountUsers(r, nil, nil, nil, "test-secret", nil)
 		handler.MountStaff(r, nil, nil, nil, nil, nil, nil, "test-secret", nil)

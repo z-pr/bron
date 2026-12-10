@@ -28,54 +28,93 @@ const (
 )
 
 type Config struct {
-	DBHost     string
-	DBPort     string
-	DBUser     string
-	DBName     string
-	DBPassword string
+	DB         DBConfig
+	Server     ServerConfig
+	Admin      AdminConfig
+	Log        LogConfig
+	Redis      RedisConfig
+	Auth       AuthConfig
+	RateLimits RateLimits
+}
 
-	RedisPassword string
-	RedisAddr     string
-
-	RefreshSecret string
-	AccessSecret  string
-	LinkSecret    string
-
+type ServerConfig struct {
 	Addr      string
 	PprofAddr string
+}
 
-	AdminPassword string
-	AdminLogin    string
+type AuthConfig struct {
+	AccessSecret  string
+	RefreshSecret string
+	LinkSecret    string
+	AccessTTL     time.Duration
+	RefreshTTL    time.Duration
+}
 
-	LogLevel  string
-	LogFormat string
+type AdminConfig struct {
+	Login    string
+	Password string
+}
 
-	RateLimit int
+type LogConfig struct {
+	Level  string
+	Format string
+}
 
-	RedisDB int
+type DBConfig struct {
+	Host     string
+	Port     string
+	User     string
+	Name     string
+	Password string
+}
 
-	AccessTTL  time.Duration
-	RefreshTTL time.Duration
+type RedisConfig struct {
+	Addr     string
+	Password string
+	DB       int
+}
+
+type RateLimits struct {
+	Disabled      bool `toml:"disabled"`
+	Default       int  `toml:"default"`
+	Health        int  `toml:"health"`
+	Docs          int  `toml:"docs"`
+	Login         int  `toml:"login"`
+	Register      int  `toml:"register"`
+	AuthSensitive int  `toml:"auth_sensitive"`
+	Refresh       int  `toml:"refresh"`
+	Write         int  `toml:"write"`
 }
 
 type tomlConfig struct {
+	Server     serverToml `toml:"server"`
+	Admin      adminToml  `toml:"admin"`
+	Log        logToml    `toml:"log"`
+	Auth       authToml   `toml:"auth"`
+	RateLimits RateLimits `toml:"rate_limits"`
+}
+
+type serverToml struct {
 	Addr      string `toml:"addr"`
 	PprofAddr string `toml:"pprof_addr"`
+}
 
-	AccessEnvKey  string `toml:"access_env_key"`
-	RefreshEnvKey string `toml:"refresh_env_key"`
-	LinkSecretEnv string `toml:"link_secret_env"`
+type authToml struct {
+	AccessSecretEnv  string        `toml:"access_secret_env"`
+	RefreshSecretEnv string        `toml:"refresh_secret_env"`
+	LinkSecretEnv    string        `toml:"link_secret_env"`
+	AccessTTL        time.Duration `toml:"access_ttl"`
+	RefreshTTL       time.Duration `toml:"refresh_ttl"`
+}
 
-	AdminEnvLogin    string `toml:"admin_env_login"`
-	AdminEnvPassword string `toml:"admin_env_password"`
+type adminToml struct {
+	LoginEnv    string `toml:"login_env"`
+	PasswordEnv string `toml:"password_env"`
+}
 
-	LogLevel  string `toml:"log_level"`
-	LogFormat string `toml:"log_format"`
-
-	RateLimit int `toml:"rate_limit"`
-
-	AccessTTL  time.Duration `toml:"access_ttl"`
-	RefreshTTL time.Duration `toml:"refresh_ttl"`
+type logToml struct {
+	Level  string `toml:"level"`
+	Format string `toml:"format"`
 }
 
 func configFile() string {
@@ -115,97 +154,97 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	level := tc.LogLevel
+	level := tc.Log.Level
 	if level == "" {
 		level = "info"
 	}
 
-	format := strings.ToLower(tc.LogFormat)
+	format := strings.ToLower(tc.Log.Format)
 	switch format {
 	case "":
 		format = "json"
 	case "json", "text", "console":
 	default:
-		return Config{}, fmt.Errorf("log_format: must be json, text or console")
+		return Config{}, fmt.Errorf("log.format: must be json, text or console")
 	}
 
 	var c Config
 
-	if tc.Addr == "" {
-		return Config{}, fmt.Errorf("addr property is empty")
+	if tc.Server.Addr == "" {
+		return Config{}, fmt.Errorf("server.addr property is empty")
 	}
-	c.Addr = tc.Addr
+	c.Server.Addr = tc.Server.Addr
 
-	pprofAddr, err := validatePprofAddr(tc.PprofAddr)
+	pprofAddr, err := validatePprofAddr(tc.Server.PprofAddr)
 	if err != nil {
 		return Config{}, err
 	}
-	c.PprofAddr = pprofAddr
+	c.Server.PprofAddr = pprofAddr
 
-	if tc.AccessEnvKey == "" {
-		return Config{}, fmt.Errorf("access_env_key property is empty")
+	if tc.Auth.AccessSecretEnv == "" {
+		return Config{}, fmt.Errorf("auth.access_secret_env property is empty")
 	}
 
-	accSec := os.Getenv(tc.AccessEnvKey)
+	accSec := os.Getenv(tc.Auth.AccessSecretEnv)
 	if len(accSec) < minKeyLength {
 		return Config{}, fmt.Errorf(
 			"access_key should be at least %d chars long",
 			minKeyLength,
 		)
 	}
-	c.AccessSecret = accSec
+	c.Auth.AccessSecret = accSec
 
-	if tc.RefreshEnvKey == "" {
-		return Config{}, fmt.Errorf("refresh_env_key property is empty")
+	if tc.Auth.RefreshSecretEnv == "" {
+		return Config{}, fmt.Errorf("auth.refresh_secret_env property is empty")
 	}
 
-	refSec := os.Getenv(tc.RefreshEnvKey)
+	refSec := os.Getenv(tc.Auth.RefreshSecretEnv)
 	if len(refSec) < minKeyLength {
 		return Config{}, fmt.Errorf(
 			"refresh_key should be at least %d chars long",
 			minKeyLength,
 		)
 	}
-	c.RefreshSecret = refSec
+	c.Auth.RefreshSecret = refSec
 
-	if tc.LinkSecretEnv == "" {
-		return Config{}, fmt.Errorf("link_secret_env property is empty")
+	if tc.Auth.LinkSecretEnv == "" {
+		return Config{}, fmt.Errorf("auth.link_secret_env property is empty")
 	}
 
-	linkSec := os.Getenv(tc.LinkSecretEnv)
+	linkSec := os.Getenv(tc.Auth.LinkSecretEnv)
 	if len(linkSec) < minKeyLength {
 		return Config{}, fmt.Errorf(
 			"link_secret should be at least %d chars long",
 			minKeyLength,
 		)
 	}
-	c.LinkSecret = linkSec
+	c.Auth.LinkSecret = linkSec
 
-	if c.DBHost, err = requireEnv("POSTGRES_HOST"); err != nil {
+	if c.DB.Host, err = requireEnv("POSTGRES_HOST"); err != nil {
 		return Config{}, err
 	}
 
-	if c.DBPort, err = requireEnv("POSTGRES_PORT"); err != nil {
+	if c.DB.Port, err = requireEnv("POSTGRES_PORT"); err != nil {
 		return Config{}, err
 	}
 
-	if c.DBUser, err = requireEnv("POSTGRES_USER"); err != nil {
+	if c.DB.User, err = requireEnv("POSTGRES_USER"); err != nil {
 		return Config{}, err
 	}
 
-	if c.DBName, err = requireEnv("POSTGRES_DB"); err != nil {
+	if c.DB.Name, err = requireEnv("POSTGRES_DB"); err != nil {
 		return Config{}, err
 	}
 
-	if c.DBPassword, err = requireEnv("POSTGRES_PASSWORD"); err != nil {
+	if c.DB.Password, err = requireEnv("POSTGRES_PASSWORD"); err != nil {
 		return Config{}, err
 	}
 
-	if c.RedisAddr, err = requireEnv("REDIS_ADDR"); err != nil {
+	if c.Redis.Addr, err = requireEnv("REDIS_ADDR"); err != nil {
 		return Config{}, err
 	}
 
-	c.RedisPassword = os.Getenv("REDIS_PASSWORD")
+	c.Redis.Password = os.Getenv("REDIS_PASSWORD")
 	if rawDB := os.Getenv("REDIS_DB"); rawDB != "" {
 		db, err := strconv.Atoi(rawDB)
 		if err != nil || db < 0 {
@@ -213,50 +252,54 @@ func Load() (Config, error) {
 				"REDIS_DB must be a non-negative integer",
 			)
 		}
-		c.RedisDB = db
+		c.Redis.DB = db
 	}
 
-	if tc.AccessTTL <= 0 {
+	if tc.Auth.AccessTTL <= 0 {
 		return Config{}, fmt.Errorf(
-			"access_ttl property should be bigger than 0",
+			"auth.access_ttl property should be bigger than 0",
 		)
 	}
-	c.AccessTTL = tc.AccessTTL
+	c.Auth.AccessTTL = tc.Auth.AccessTTL
 
-	if tc.RefreshTTL <= 0 {
+	if tc.Auth.RefreshTTL <= 0 {
 		return Config{}, fmt.Errorf(
-			"refresh_ttl property should be bigger than 0",
+			"auth.refresh_ttl property should be bigger than 0",
 		)
 	}
-	c.RefreshTTL = tc.RefreshTTL
+	c.Auth.RefreshTTL = tc.Auth.RefreshTTL
 
-	c.LogLevel = level
-	c.LogFormat = format
-	c.RateLimit = tc.RateLimit
+	if err := validateRateLimits(tc.RateLimits); err != nil {
+		return Config{}, err
+	}
 
-	adminLogin, adminPassword, err := adminCredentials(tc)
+	c.Log.Level = level
+	c.Log.Format = format
+	c.RateLimits = tc.RateLimits
+
+	adminLogin, adminPassword, err := adminCredentials(tc.Admin)
 	if err != nil {
 		return Config{}, err
 	}
-	c.AdminLogin = adminLogin
-	c.AdminPassword = adminPassword
+	c.Admin.Login = adminLogin
+	c.Admin.Password = adminPassword
 
 	return c, nil
 }
 
-func adminCredentials(tc tomlConfig) (login, password string, err error) {
-	if tc.AdminEnvLogin == "" && tc.AdminEnvPassword == "" {
+func adminCredentials(tc adminToml) (login, password string, err error) {
+	if tc.LoginEnv == "" && tc.PasswordEnv == "" {
 		return "", "", nil
 	}
 
-	if tc.AdminEnvLogin == "" || tc.AdminEnvPassword == "" {
+	if tc.LoginEnv == "" || tc.PasswordEnv == "" {
 		return "", "", fmt.Errorf(
-			"admin_env_login and admin_env_password must both be set",
+			"admin.login_env and admin.password_env must both be set",
 		)
 	}
 
-	login = os.Getenv(tc.AdminEnvLogin)
-	password = os.Getenv(tc.AdminEnvPassword)
+	login = os.Getenv(tc.LoginEnv)
+	password = os.Getenv(tc.PasswordEnv)
 
 	if login == "" && password == "" {
 		return "", "", nil
@@ -265,7 +308,7 @@ func adminCredentials(tc tomlConfig) (login, password string, err error) {
 	if login == "" || password == "" {
 		return "", "", fmt.Errorf(
 			"%s and %s must both hold a value",
-			tc.AdminEnvLogin, tc.AdminEnvPassword,
+			tc.LoginEnv, tc.PasswordEnv,
 		)
 	}
 
@@ -303,7 +346,7 @@ func validatePprofAddr(addr string) (string, error) {
 
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {
-		return "", fmt.Errorf("pprof_addr must be host:port")
+		return "", fmt.Errorf("server.pprof_addr must be host:port")
 	}
 
 	if host == "localhost" {
@@ -312,8 +355,29 @@ func validatePprofAddr(addr string) (string, error) {
 
 	ip, err := netip.ParseAddr(host)
 	if err != nil || !ip.IsLoopback() {
-		return "", fmt.Errorf("pprof_addr must bind a loopback address")
+		return "", fmt.Errorf("server.pprof_addr must bind a loopback address")
 	}
 
 	return addr, nil
+}
+
+func validateRateLimits(rl RateLimits) error {
+	for _, item := range []struct {
+		name string
+		val  int
+	}{
+		{"default", rl.Default},
+		{"health", rl.Health},
+		{"docs", rl.Docs},
+		{"login", rl.Login},
+		{"register", rl.Register},
+		{"auth_sensitive", rl.AuthSensitive},
+		{"refresh", rl.Refresh},
+		{"write", rl.Write},
+	} {
+		if item.val < 0 {
+			return fmt.Errorf("rate_limits.%s must be non-negative", item.name)
+		}
+	}
+	return nil
 }

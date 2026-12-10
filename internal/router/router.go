@@ -1,18 +1,15 @@
+// Package router
 package router
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
-	"github.com/go-chi/httprate"
 )
 
 const HealthPath = "/healthz"
-
-const DefaultRateLimit = 60
 
 var trustedProxyCIDRs = []string{
 	"127.0.0.1/32",
@@ -23,11 +20,7 @@ var trustedProxyCIDRs = []string{
 	"100.64.0.0/10",
 }
 
-func New(rateLimitPerMinute int) *chi.Mux {
-	if rateLimitPerMinute <= 0 {
-		rateLimitPerMinute = DefaultRateLimit
-	}
-
+func New(limits RateLimits) *chi.Mux {
 	r := chi.NewRouter()
 
 	r.Use(middleware.CleanPath)
@@ -65,25 +58,7 @@ func New(rateLimitPerMinute int) *chi.Mux {
 		MaxAge:           300,
 	}))
 
-	limited := httprate.LimitBy(
-		rateLimitPerMinute,
-		time.Minute,
-		func(r *http.Request) (string, error) {
-			return httprate.CanonicalizeIP(
-				middleware.GetClientIP(r.Context()),
-			), nil
-		},
-	)
-
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == HealthPath {
-				next.ServeHTTP(w, req)
-				return
-			}
-			limited(next).ServeHTTP(w, req)
-		})
-	})
+	r.Use(rateLimiter(limits))
 
 	r.Get(HealthPath, healthz)
 

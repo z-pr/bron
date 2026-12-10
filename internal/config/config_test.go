@@ -120,9 +120,9 @@ func TestAdminCredentials(t *testing.T) {
 				t.Setenv(tc.passwordEnv, deref(tc.setPassword, "longenoughpassword"))
 			}
 
-			login, password, err := adminCredentials(tomlConfig{
-				AdminEnvLogin:    tc.loginEnv,
-				AdminEnvPassword: tc.passwordEnv,
+			login, password, err := adminCredentials(adminToml{
+				LoginEnv:    tc.loginEnv,
+				PasswordEnv: tc.passwordEnv,
 			})
 
 			if tc.wantErr {
@@ -172,9 +172,12 @@ func TestLoadLinkSecret(t *testing.T) {
 
 	writeCfg := func(extra string) string {
 		path := filepath.Join(t.TempDir(), "bron.toml")
-		body := `addr = ":8080"
-access_env_key = "TEST_ACCESS_KEY"
-refresh_env_key = "TEST_REFRESH_KEY"
+		body := `[server]
+addr = ":8080"
+
+[auth]
+access_secret_env = "TEST_ACCESS_KEY"
+refresh_secret_env = "TEST_REFRESH_KEY"
 access_ttl = "15m"
 refresh_ttl = "360h"
 ` + extra
@@ -186,7 +189,7 @@ refresh_ttl = "360h"
 
 	t.Setenv("BRON_CONFIG", writeCfg(""))
 	if _, err := Load(); err == nil {
-		t.Error("missing link_secret_env accepted")
+		t.Error("missing auth.link_secret_env accepted")
 	}
 
 	t.Setenv("TEST_LINK_KEY", "short")
@@ -200,8 +203,8 @@ refresh_ttl = "360h"
 	if err != nil {
 		t.Fatalf("valid link secret: %v", err)
 	}
-	if cfg.LinkSecret != "link-secret-0123456789" {
-		t.Errorf("LinkSecret = %q", cfg.LinkSecret)
+	if cfg.Auth.LinkSecret != "link-secret-0123456789" {
+		t.Errorf("Auth.LinkSecret = %q", cfg.Auth.LinkSecret)
 	}
 }
 
@@ -209,9 +212,12 @@ func TestLoadRedisConfig(t *testing.T) {
 	setRequiredEnv(t)
 
 	path := filepath.Join(t.TempDir(), "bron.toml")
-	body := `addr = ":8080"
-access_env_key = "TEST_ACCESS_KEY"
-refresh_env_key = "TEST_REFRESH_KEY"
+	body := `[server]
+addr = ":8080"
+
+[auth]
+access_secret_env = "TEST_ACCESS_KEY"
+refresh_secret_env = "TEST_REFRESH_KEY"
 link_secret_env = "TEST_LINK_KEY"
 access_ttl = "15m"
 refresh_ttl = "360h"
@@ -234,8 +240,8 @@ refresh_ttl = "360h"
 	if err != nil {
 		t.Fatalf("valid redis env: %v", err)
 	}
-	if cfg.RedisAddr != "127.0.0.1:6379" || cfg.RedisPassword != "redispass" || cfg.RedisDB != 2 {
-		t.Fatalf("unexpected redis config: %+v", cfg)
+	if cfg.Redis.Addr != "127.0.0.1:6379" || cfg.Redis.Password != "redispass" || cfg.Redis.DB != 2 {
+		t.Fatalf("unexpected redis config: %+v", cfg.Redis)
 	}
 
 	for _, bad := range []string{"abc", "-1"} {
@@ -248,9 +254,12 @@ refresh_ttl = "360h"
 
 func TestLoadRequiresPostgresEnv(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bron.toml")
-	body := `addr = ":8080"
-access_env_key = "TEST_ACCESS_KEY"
-refresh_env_key = "TEST_REFRESH_KEY"
+	body := `[server]
+addr = ":8080"
+
+[auth]
+access_secret_env = "TEST_ACCESS_KEY"
+refresh_secret_env = "TEST_REFRESH_KEY"
 link_secret_env = "TEST_LINK_KEY"
 access_ttl = "15m"
 refresh_ttl = "360h"
@@ -305,5 +314,58 @@ func TestValidatePprofAddr(t *testing.T) {
 		if _, err := validatePprofAddr(invalid); err == nil {
 			t.Errorf("validatePprofAddr(%q) accepted, want error", invalid)
 		}
+	}
+}
+
+func TestLoadRateLimits(t *testing.T) {
+	setRequiredEnv(t)
+
+	writeCfg := func(extra string) string {
+		path := filepath.Join(t.TempDir(), "bron.toml")
+		body := `[server]
+addr = ":8080"
+
+[auth]
+access_secret_env = "TEST_ACCESS_KEY"
+refresh_secret_env = "TEST_REFRESH_KEY"
+link_secret_env = "TEST_LINK_KEY"
+access_ttl = "15m"
+refresh_ttl = "360h"
+` + extra
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Setenv("BRON_CONFIG", writeCfg(""))
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("omitted rate_limits: %v", err)
+	}
+	if cfg.RateLimits != (RateLimits{}) {
+		t.Fatalf("omitted rate_limits = %+v, want zero", cfg.RateLimits)
+	}
+
+	t.Setenv("BRON_CONFIG", writeCfg(`
+[rate_limits]
+disabled = true
+health = 120
+login = 5
+`))
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("partial rate_limits: %v", err)
+	}
+	if !cfg.RateLimits.Disabled || cfg.RateLimits.Health != 120 || cfg.RateLimits.Login != 5 {
+		t.Fatalf("unexpected rate_limits: %+v", cfg.RateLimits)
+	}
+
+	t.Setenv("BRON_CONFIG", writeCfg(`
+[rate_limits]
+login = -1
+`))
+	if _, err := Load(); err == nil {
+		t.Error("negative rate_limits.login accepted")
 	}
 }

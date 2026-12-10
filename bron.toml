@@ -1,15 +1,27 @@
+[server]
 addr = ":4489"
-# pprof_addr = "127.0.0.1:6060"
 
-access_env_key = "ACCESS_SECRET"
-refresh_env_key = "REFRESH_SECRET"
+[auth]
+access_secret_env = "ACCESS_SECRET"
+refresh_secret_env = "REFRESH_SECRET"
 link_secret_env = "LINK_SECRET"
-
-admin_env_login = "ADMIN_LOGIN"
-admin_env_password = "ADMIN_PASSWORD"
-
-log_level = "info"
-log_format = "text"
-
 access_ttl = "15m"
 refresh_ttl = "360h"
+
+[admin]
+login_env = "ADMIN_LOGIN"
+password_env = "ADMIN_PASSWORD"
+
+[log]
+level = "info"
+format = "text"
+
+[rate_limits]
+default = 60
+health = 100
+docs = 20
+login = 10
+register = 10
+auth_sensitive = 10
+refresh = 30
+write = 30

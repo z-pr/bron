@@ -158,23 +158,26 @@ APP_PORT=$(pick_port)
 APP_CONFIG="${TMP_DIR}/config.toml"
 
 cat >"$APP_CONFIG" <<EOF
+[server]
 addr = "127.0.0.1:${APP_PORT}"
 
-access_env_key = "ACCESS_SECRET"
-refresh_env_key = "REFRESH_SECRET"
-
-admin_env_login = "ADMIN_LOGIN"
-admin_env_password = "ADMIN_PASSWORD"
+[auth]
+access_secret_env = "ACCESS_SECRET"
+refresh_secret_env = "REFRESH_SECRET"
 link_secret_env = "LINK_SECRET"
-
-log_level = "error"
-log_format = "text"
-
-# The suite issues far more requests per minute than a real client would.
-rate_limit = 1000000
-
 access_ttl = "15m"
 refresh_ttl = "360h"
+
+[admin]
+login_env = "ADMIN_LOGIN"
+password_env = "ADMIN_PASSWORD"
+
+[log]
+level = "error"
+format = "text"
+
+[rate_limits]
+disabled = true
 EOF
 
 mkdir -p "$(dirname "$APP_BIN")"
