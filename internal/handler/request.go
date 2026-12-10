@@ -20,6 +20,7 @@ func parseID(id string) (uuid.UUID, error) {
 	if err != nil {
 		return uuid.Nil(), fmt.Errorf("%w: %w", ErrInvalidUUIDFormat, err)
 	}
+
 	return parsed, nil
 }
 
@@ -179,11 +180,13 @@ func validLogin(raw string) (string, *FieldError) {
 			"Логин не должен превышать 50 символов")
 	case strings.ContainsFunc(v, func(r rune) bool {
 		return (r < 'a' || r > 'z') &&
-			(r < '0' || r > '9') &&
-			r != '.' && r != '_' && r != '-'
+			(r < '0' || r > '9')
 	}):
-		return "", fieldInvalid(field, codeInvalidFormat,
-			"Логин может содержать только латинские буквы, цифры и символы . _ -")
+		return "", fieldInvalid(
+			field,
+			codeInvalidFormat,
+			"Логин может содержать только латинские буквы и цифры",
+		)
 	}
 
 	return v, nil
