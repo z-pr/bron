@@ -7,6 +7,7 @@ import (
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type HotelCache interface {
@@ -105,36 +106,6 @@ func (s *HotelService) CreateHotel(
 	actorID uuid.UUID,
 	c domain.HotelCreate,
 ) (uuid.UUID, error) {
-	var fields []FieldError
-
-	name, fe := validTextField("name", c.Name, hotelNameMax)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	country, fe := validTextField("country", c.Country, hotelCountryMax)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	city, fe := validTextField("city", c.City, hotelCityMax)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	address, fe := validTextField("address", c.Address, hotelAddressMax)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if len(fields) > 0 {
-		return uuid.Nil(), invalidFields(fields...)
-	}
-
-	c.Name = name
-	c.Country = country
-	c.City = city
-	c.Address = address
 	c.CreatedBy = actorID
 
 	id, err := s.r.CreateHotel(ctx, c)
@@ -171,52 +142,6 @@ func (s *HotelService) UpdateHotel(
 	actorID, id uuid.UUID,
 	u domain.HotelUpdate,
 ) error {
-	if !u.Name.Valid && !u.Country.Valid && !u.City.Valid && !u.Address.Valid {
-		return invalidFields(FieldError{Field: "body", Code: CodeEmptyUpdate})
-	}
-
-	var fields []FieldError
-
-	if u.Name.Valid {
-		v, fe := validTextField("name", u.Name.Val, hotelNameMax)
-		if fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			u.Name = domain.Some(v)
-		}
-	}
-
-	if u.Country.Valid {
-		v, fe := validTextField("country", u.Country.Val, hotelCountryMax)
-		if fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			u.Country = domain.Some(v)
-		}
-	}
-
-	if u.City.Valid {
-		v, fe := validTextField("city", u.City.Val, hotelCityMax)
-		if fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			u.City = domain.Some(v)
-		}
-	}
-
-	if u.Address.Valid {
-		v, fe := validTextField("address", u.Address.Val, hotelAddressMax)
-		if fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			u.Address = domain.Some(v)
-		}
-	}
-
-	if len(fields) > 0 {
-		return invalidFields(fields...)
-	}
-
 	if err := s.r.UpdateHotel(ctx, id, u); err != nil {
 		return err
 	}
@@ -278,7 +203,7 @@ func (s *HotelService) GetHotels(
 	f domain.HotelFilter,
 	forStaff bool,
 ) ([]domain.Hotel, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -293,7 +218,7 @@ func (s *HotelService) GetHotels(
 			case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
 				normalized = append(normalized, st)
 			default:
-				fields = append(fields, FieldError{Field: "status", Code: CodeInvalidValue})
+				fields = append(fields, validate.FieldError{Field: "status", Code: validate.CodeInvalidValue})
 				normalized = nil
 			}
 			if normalized == nil {
@@ -304,7 +229,7 @@ func (s *HotelService) GetHotels(
 	}
 
 	if len(fields) > 0 {
-		return nil, invalidFields(fields...)
+		return nil, validate.Fields(fields...)
 	}
 
 	if f.Country.Valid {
@@ -355,12 +280,6 @@ func (s *HotelService) SetHotelStatus(
 	actorID, id uuid.UUID,
 	status domain.HotelStatus,
 ) error {
-	switch status {
-	case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
-	default:
-		return invalidFields(FieldError{Field: "status", Code: CodeInvalidValue})
-	}
-
 	if err := s.r.SetHotelStatus(ctx, id, status); err != nil {
 		return err
 	}
@@ -389,39 +308,26 @@ func (s *HotelService) CreateHotelContact(
 	actorID uuid.UUID,
 	c domain.HotelContactCreate,
 ) (uuid.UUID, error) {
-	var value string
+	var (
+		value string
+		fe    *validate.FieldError
+	)
 
 	switch c.Kind {
 	case domain.HotelContactPhone:
-		v, fe := validHotelPhone("value", c.Value)
-		if fe != nil {
-			return uuid.Nil(), invalidFields(*fe)
-		}
-		value = v
+		value, fe = validate.HotelPhone("value", c.Value)
 	case domain.HotelContactEmail:
-		v, fe := validEmail("value", c.Value)
-		if fe != nil {
-			return uuid.Nil(), invalidFields(*fe)
-		}
-		value = v
+		value, fe = validate.Email("value", c.Value)
 	case domain.HotelContactWebURL:
-		v, fe := validTextField("value", c.Value, webURLMax)
-		if fe != nil {
-			return uuid.Nil(), invalidFields(*fe)
-		}
-		if !strings.HasPrefix(v, "http://") &&
-			!strings.HasPrefix(v, "https://") {
-			return uuid.Nil(), invalidFields(FieldError{
-				Field: "value",
-				Code:  CodeInvalidFormat,
-			})
-		}
-		value = v
+		value, fe = validate.WebURL("value", c.Value, webURLMax)
 	default:
-		return uuid.Nil(), invalidFields(FieldError{
+		return uuid.Nil(), validate.Fields(validate.FieldError{
 			Field: "kind",
-			Code:  CodeInvalidValue,
+			Code:  validate.CodeInvalidValue,
 		})
+	}
+	if fe != nil {
+		return uuid.Nil(), validate.Fields(*fe)
 	}
 
 	c.Value = value
@@ -486,12 +392,7 @@ func (s *HotelService) CreateRoomClass(
 	actorID, hotelID uuid.UUID,
 	name string,
 ) (uuid.UUID, error) {
-	normName, fe := validTextField("name", name, roomClassNameMax)
-	if fe != nil {
-		return uuid.Nil(), invalidFields(*fe)
-	}
-
-	id, err := s.r.CreateRoomClass(ctx, hotelID, actorID, normName)
+	id, err := s.r.CreateRoomClass(ctx, hotelID, actorID, name)
 	if err != nil {
 		return uuid.Nil(), err
 	}
@@ -504,7 +405,7 @@ func (s *HotelService) CreateRoomClass(
 			EntityID:   id,
 			Details: domain.HotelRoomClassCreateDetails{
 				HotelID: hotelID,
-				Name:    normName,
+				Name:    name,
 			},
 		})
 	}

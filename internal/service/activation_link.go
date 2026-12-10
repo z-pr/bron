@@ -10,6 +10,7 @@ import (
 
 	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type SessionCreator interface {
@@ -117,26 +118,6 @@ func (s *ActivationLinkService) ActivateLink(
 	id uuid.UUID,
 	secret, login, password string,
 ) (domain.TokenResponse, error) {
-	var fields []FieldError
-
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
-		fields = append(fields, FieldError{Field: "secret", Code: CodeRequired})
-	}
-
-	normLogin, fe := validLogin(login)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if fe := validPassword("password", password); fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if len(fields) > 0 {
-		return domain.TokenResponse{}, invalidFields(fields...)
-	}
-
 	secretHash, err := cred.RefreshTokenHash(secret, s.linkSecret)
 	if err != nil {
 		return domain.TokenResponse{}, err
@@ -151,7 +132,7 @@ func (s *ActivationLinkService) ActivateLink(
 		ctx,
 		id,
 		secretHash,
-		normLogin,
+		login,
 		unsafe.String(unsafe.SliceData(passHash), len(passHash)),
 	)
 	if err != nil {
@@ -189,7 +170,7 @@ func (s *ActivationLinkService) GetStaffActivationLinks(
 	offset, limit uint64,
 	kinds []domain.ActivationLinkStatus,
 ) ([]domain.ActivationLink, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -210,7 +191,7 @@ func (s *ActivationLinkService) GetStaffActivationLinks(
 			default:
 				fields = append(
 					fields,
-					FieldError{Field: "status", Code: CodeInvalidValue},
+					validate.FieldError{Field: "status", Code: validate.CodeInvalidValue},
 				)
 				normalized = nil
 			}
@@ -222,7 +203,7 @@ func (s *ActivationLinkService) GetStaffActivationLinks(
 	}
 
 	if len(fields) > 0 {
-		return nil, invalidFields(fields...)
+		return nil, validate.Fields(fields...)
 	}
 
 	return s.r.GetStaffActivationLinks(ctx, staffID, offset, limit, kinds)

@@ -4,6 +4,9 @@ import (
 	"errors"
 	"testing"
 	"uuid"
+
+	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 func TestParsePage(t *testing.T) {
@@ -66,4 +69,25 @@ func TestParseID(t *testing.T) {
 	if got, err := parseID(id.String()); err != nil || got != id {
 		t.Fatalf("got %v, %v", got, err)
 	}
+}
+
+func TestRequestDTOTagsCompile(t *testing.T) {
+	_ = validate.Struct(&domain.UserLoginRequest{})
+	_ = validate.Struct(&domain.UserRegisterRequest{})
+	_ = validate.Struct(&domain.UserRefreshRequest{})
+	_ = validate.Struct(&domain.UserRestoreRequest{})
+	_ = validate.Struct(&domain.UserUpdatePassword{})
+	_ = validate.Update(&domain.UserUpdate{})
+	_ = validate.Update(&domain.HotelUpdate{})
+	_ = validate.Struct(&topUpRequest{})
+	_ = validate.Struct(&staffLoginRequest{})
+	_ = validate.Struct(&staffCreateRequest{})
+	_ = validate.Struct(&activateLinkRequest{})
+	_ = validate.Struct(&hotelCreateRequest{})
+	_ = validate.Struct(&hotelStatusRequest{})
+	_ = validate.Struct(&roomClassCreateRequest{})
+	_ = validate.Struct(&hotelRoomCreateRequest{})
+	_ = validate.Update(&hotelRoomUpdateRequest{})
+	_ = validate.Struct(&roomStatusRequest{})
+	_ = validate.Struct(&hotelBookingCreateRequest{})
 }

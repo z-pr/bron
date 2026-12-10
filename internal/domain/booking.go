@@ -3,6 +3,8 @@ package domain
 import (
 	"time"
 	"uuid"
+
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
 type BookingKind string
@@ -43,8 +45,8 @@ type Booking struct {
 }
 
 type HotelBooking struct {
-	CheckIn  time.Time `json:"check_in"`
-	CheckOut time.Time `json:"check_out"`
+	CheckIn  xtime.Date `json:"check_in"`
+	CheckOut xtime.Date `json:"check_out"`
 
 	Booking
 
@@ -57,8 +59,8 @@ type HotelBooking struct {
 }
 
 type HotelBookingCreate struct {
-	CheckIn  time.Time
-	CheckOut time.Time
+	CheckIn  xtime.Date
+	CheckOut xtime.Date
 
 	Guests int16
 

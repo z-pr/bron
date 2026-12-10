@@ -5,6 +5,7 @@ import (
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type RefundRepository interface {
@@ -65,7 +66,7 @@ func (s *RefundService) GetRefundsByUserID(
 ) ([]domain.Refund, error) {
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
-		return nil, invalidFields(*fe)
+		return nil, validate.Fields(*fe)
 	}
 
 	return s.r.GetRefundsByUserID(ctx, userID, offset, limit)
@@ -78,7 +79,7 @@ func (s *RefundService) GetRefundsByAccountID(
 ) ([]domain.Refund, error) {
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
-		return nil, invalidFields(*fe)
+		return nil, validate.Fields(*fe)
 	}
 
 	return s.r.GetRefundsByAccountID(ctx, accountID, offset, limit)
@@ -90,7 +91,7 @@ func (s *RefundService) GetRefunds(
 ) ([]domain.Refund, error) {
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
-		return nil, invalidFields(*fe)
+		return nil, validate.Fields(*fe)
 	}
 
 	return s.r.GetRefunds(ctx, offset, limit)

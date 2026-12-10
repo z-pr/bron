@@ -116,7 +116,7 @@ func TestStaffServiceCreateStaff(t *testing.T) {
 
 	got, err := s.CreateStaff(context.Background(), domain.StaffCreate{
 		Login:        "manager1",
-		FirstName:    "  Ivan  ",
+		FirstName:    "Ivan",
 		PasswordHash: "should-be-cleared",
 	})
 	if err != nil {
@@ -149,30 +149,14 @@ func TestStaffServiceCreateStaff(t *testing.T) {
 func TestStaffServiceCreateStaffErrors(t *testing.T) {
 	boom := errors.New("boom")
 
-	t.Run("validation fails before repo", func(t *testing.T) {
-		repo := &fakeStaffRepo{}
-		s := NewStaffService(repo, time.Hour, testLinkSecret)
+	repo := &fakeStaffRepo{createErr: boom}
+	s := NewStaffService(repo, time.Hour, testLinkSecret)
 
-		_, err := s.CreateStaff(context.Background(), domain.StaffCreate{})
-		var ve *ValidationError
-		if !errors.As(err, &ve) {
-			t.Fatalf("got %v, want ValidationError", err)
-		}
-		if len(repo.calls) != 0 {
-			t.Errorf("repo called on invalid input: %v", repo.calls)
-		}
-	})
-
-	t.Run("repo fails", func(t *testing.T) {
-		repo := &fakeStaffRepo{createErr: boom}
-		s := NewStaffService(repo, time.Hour, testLinkSecret)
-
-		if _, err := s.CreateStaff(context.Background(), domain.StaffCreate{
-			FirstName: "Ivan",
-		}); !errors.Is(err, boom) {
-			t.Fatalf("got %v, want boom", err)
-		}
-	})
+	if _, err := s.CreateStaff(context.Background(), domain.StaffCreate{
+		FirstName: "Ivan",
+	}); !errors.Is(err, boom) {
+		t.Fatalf("got %v, want boom", err)
+	}
 }
 
 func TestStaffServiceUpdatePasswordAndDelegation(t *testing.T) {

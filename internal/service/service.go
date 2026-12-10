@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/netip"
-	"strings"
 	"time"
 	"uuid"
 
@@ -68,14 +67,6 @@ func refreshSession(
 	accessTTL time.Duration,
 	token string,
 ) (domain.TokenResponse, error) {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return domain.TokenResponse{}, invalidFields(FieldError{
-			Field: "refresh_token",
-			Code:  CodeRequired,
-		})
-	}
-
 	oldRefHash, err := cred.RefreshTokenHash(token, refreshSecret)
 	if err != nil {
 		return domain.TokenResponse{}, err
@@ -118,14 +109,6 @@ func revokeSession(
 	principalID uuid.UUID,
 	token, jti string,
 ) error {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return invalidFields(FieldError{
-			Field: "Refresh-Token",
-			Code:  CodeRequired,
-		})
-	}
-
 	tokenHash, err := cred.RefreshTokenHash(token, refreshSecret)
 	if err != nil {
 		return err

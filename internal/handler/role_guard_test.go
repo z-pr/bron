@@ -15,7 +15,6 @@ import (
 
 	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
-	"github.com/z-pr/bron/internal/service"
 )
 
 type stubAuthService struct{}
@@ -223,24 +222,11 @@ func TestUserAndStaffRoleGuards(t *testing.T) {
 	}
 }
 
-type stubTopUpRepo struct {
-	service.UserRepository
-}
-
-func (stubTopUpRepo) TopUpAccountBalanceByUserID(
-	context.Context,
-	uuid.UUID,
-	float64,
-) error {
-	return nil
-}
-
 func TestTopUpMeValidationAndRoleGuard(t *testing.T) {
 	const secret = "test-access-secret-0123456789abcdef"
 
 	r := chi.NewRouter()
-	us := service.NewUserService(stubTopUpRepo{})
-	MountUsers(r, stubAuthService{}, &us, nil, secret, nil)
+	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret, nil)
 
 	id := uuid.New()
 	userTok, err := cred.GenerateToken(id, domain.RoleUser, time.Minute, secret)

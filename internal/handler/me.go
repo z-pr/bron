@@ -76,7 +76,7 @@ func RegisterMeHandler(
 }
 
 type topUpRequest struct {
-	Amount float64 `json:"amount"`
+	Amount float64 `json:"amount" validate:"gt=0,lte=500"`
 }
 
 func claimsOf(r *http.Request) (uuid.UUID, bool) {
@@ -131,7 +131,7 @@ func updateMe(s MeService) http.HandlerFunc {
 		}
 
 		var uu domain.UserUpdate
-		if !decodeBody(w, r, &uu) {
+		if !decodeAndValidateUpdate(w, r, &uu) {
 			return
 		}
 
@@ -176,7 +176,7 @@ func updatePassword(s MeService) http.HandlerFunc {
 		}
 
 		var up domain.UserUpdatePassword
-		if !decodeBody(w, r, &up) {
+		if !decodeAndValidate(w, r, &up) {
 			return
 		}
 
@@ -286,7 +286,7 @@ func topUpMe(s MeService) http.HandlerFunc {
 		}
 
 		var req topUpRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 

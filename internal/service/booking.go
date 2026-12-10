@@ -3,10 +3,11 @@ package service
 import (
 	"context"
 	"strings"
-	"time"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
 type BookingRepository interface {
@@ -70,22 +71,21 @@ func (s *BookingService) CreateHotelBooking(
 	ctx context.Context,
 	c domain.HotelBookingCreate,
 ) (uuid.UUID, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
-	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	today := xtime.TodayUTC()
 	if c.CheckIn.Before(today) {
-		fields = append(fields, FieldError{Field: "check_in", Code: CodeDateInPast})
+		fields = append(fields, validate.FieldError{Field: "check_in", Code: validate.CodeDateInPast})
 	}
 	if !c.CheckOut.After(c.CheckIn) {
-		fields = append(fields, FieldError{Field: "check_out", Code: CodeInvalidRange})
+		fields = append(fields, validate.FieldError{Field: "check_out", Code: validate.CodeInvalidRange})
 	}
 	if c.Guests <= 0 {
-		fields = append(fields, FieldError{Field: "guests", Code: CodeTooSmall})
+		fields = append(fields, validate.FieldError{Field: "guests", Code: validate.CodeTooSmall})
 	}
 
 	if len(fields) > 0 {
-		return uuid.Nil(), invalidFields(fields...)
+		return uuid.Nil(), validate.Fields(fields...)
 	}
 
 	return s.r.CreateHotelBooking(ctx, c)
@@ -178,7 +178,7 @@ func normalizeBookingQuery(
 	offset, limit uint64,
 	f domain.BookingFilter,
 ) (uint64, uint64, domain.BookingFilter, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -192,7 +192,7 @@ func normalizeBookingQuery(
 			if k == domain.BookingHotel {
 				normalized = append(normalized, k)
 			} else {
-				fields = append(fields, FieldError{Field: "kind", Code: CodeInvalidValue})
+				fields = append(fields, validate.FieldError{Field: "kind", Code: validate.CodeInvalidValue})
 				normalized = nil
 				break
 			}
@@ -205,7 +205,7 @@ func normalizeBookingQuery(
 	f.Statuses = statuses
 
 	if len(fields) > 0 {
-		return 0, 0, domain.BookingFilter{}, invalidFields(fields...)
+		return 0, 0, domain.BookingFilter{}, validate.Fields(fields...)
 	}
 
 	return offset, limit, f, nil
@@ -215,7 +215,7 @@ func normalizeHotelBookingQuery(
 	offset, limit uint64,
 	statuses []domain.BookingStatus,
 ) (uint64, uint64, []domain.BookingStatus, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -226,7 +226,7 @@ func normalizeHotelBookingQuery(
 	fields = append(fields, statusFields...)
 
 	if len(fields) > 0 {
-		return 0, 0, nil, invalidFields(fields...)
+		return 0, 0, nil, validate.Fields(fields...)
 	}
 
 	return offset, limit, normalized, nil
@@ -234,7 +234,7 @@ func normalizeHotelBookingQuery(
 
 func validateBookingStatuses(
 	raw []domain.BookingStatus,
-) ([]domain.BookingStatus, []FieldError) {
+) ([]domain.BookingStatus, []validate.FieldError) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -246,7 +246,7 @@ func validateBookingStatuses(
 		case domain.BookingConfirmed, domain.BookingCancelled, domain.BookingCompleted:
 			normalized = append(normalized, st)
 		default:
-			return nil, []FieldError{{Field: "status", Code: CodeInvalidValue}}
+			return nil, []validate.FieldError{{Field: "status", Code: validate.CodeInvalidValue}}
 		}
 	}
 

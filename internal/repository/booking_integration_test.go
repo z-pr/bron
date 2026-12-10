@@ -11,15 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
-func dateUTC(year int, month time.Month, day int) time.Time {
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-}
-
-func futureDate(daysAhead int) time.Time {
-	now := time.Now().UTC()
-	return dateUTC(now.Year(), now.Month(), now.Day()).AddDate(0, 0, daysAhead)
+func futureDate(daysAhead int) xtime.Date {
+	return xtime.TodayUTC().AddDays(daysAhead)
 }
 
 func setupBookingHotelAndRoom(
@@ -135,8 +131,12 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 		Guests:   1,
 	})
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "23P01" || pgErr.ConstraintName != "ex_hotel_bookings_room_dates" {
-		t.Fatalf("overlapping err = %v, want PgError 23P01 ex_hotel_bookings_room_dates", err)
+	if !errors.As(err, &pgErr) || pgErr.Code != "23P01" ||
+		pgErr.ConstraintName != "ex_hotel_bookings_room_dates" {
+		t.Fatalf(
+			"overlapping err = %v, want PgError 23P01 ex_hotel_bookings_room_dates",
+			err,
+		)
 	}
 	bal2, err := h.r.GetAccountBalanceByUserID(h.ctx, u2)
 	if err != nil || bal2 != 5000 {
@@ -193,7 +193,12 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 		t.Errorf("missing room err = %v, want ErrHotelRoomNotFound", err)
 	}
 
-	if err := hr.SetRoomStatus(h.ctx, roomID, got.HotelID, domain.RoomUnavailable); err != nil {
+	if err := hr.SetRoomStatus(
+		h.ctx,
+		roomID,
+		got.HotelID,
+		domain.RoomUnavailable,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
@@ -205,11 +210,20 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 	}); !errors.Is(err, ErrHotelRoomUnavailable) {
 		t.Errorf("unavailable room err = %v, want ErrHotelRoomUnavailable", err)
 	}
-	if err := hr.SetRoomStatus(h.ctx, roomID, got.HotelID, domain.RoomActive); err != nil {
+	if err := hr.SetRoomStatus(
+		h.ctx,
+		roomID,
+		got.HotelID,
+		domain.RoomActive,
+	); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := hr.SetHotelStatus(h.ctx, got.HotelID, domain.HotelArchived); err != nil {
+	if err := hr.SetHotelStatus(
+		h.ctx,
+		got.HotelID,
+		domain.HotelArchived,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
@@ -225,7 +239,11 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 	if err := h.r.DeleteUserPurge(h.ctx, u1); err != nil {
 		t.Fatal(err)
 	}
-	if err := hr.SetHotelStatus(h.ctx, got.HotelID, domain.HotelActive); err != nil {
+	if err := hr.SetHotelStatus(
+		h.ctx,
+		got.HotelID,
+		domain.HotelActive,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
@@ -265,7 +283,14 @@ func TestCancelAndCompleteHotelBooking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := br.CancelHotelBooking(h.ctx, bFuture, u2); !errors.Is(err, ErrBookingNotFound) {
+	if err := br.CancelHotelBooking(
+		h.ctx,
+		bFuture,
+		u2,
+	); !errors.Is(
+		err,
+		ErrBookingNotFound,
+	) {
 		t.Errorf("other user cancel err = %v, want ErrBookingNotFound", err)
 	}
 
@@ -283,10 +308,21 @@ func TestCancelAndCompleteHotelBooking(t *testing.T) {
 
 	bal, err := h.r.GetAccountBalanceByUserID(h.ctx, u1)
 	if err != nil || bal != 4900 {
-		t.Fatalf("balance after cancel = (%v, %v), want 4900 (5%% service fee retained)", bal, err)
+		t.Fatalf(
+			"balance after cancel = (%v, %v), want 4900 (5%% service fee retained)",
+			bal,
+			err,
+		)
 	}
 
-	if err := br.CancelHotelBooking(h.ctx, bFuture, u1); !errors.Is(err, ErrBookingCannotCancel) {
+	if err := br.CancelHotelBooking(
+		h.ctx,
+		bFuture,
+		u1,
+	); !errors.Is(
+		err,
+		ErrBookingCannotCancel,
+	) {
 		t.Errorf("double cancel err = %v, want ErrBookingCannotCancel", err)
 	}
 
@@ -311,20 +347,49 @@ func TestCancelAndCompleteHotelBooking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := br.CancelHotelBooking(h.ctx, bToday, u1); !errors.Is(err, ErrBookingCannotCancel) {
-		t.Errorf("same-day check_in cancel err = %v, want ErrBookingCannotCancel", err)
+	if err := br.CancelHotelBooking(
+		h.ctx,
+		bToday,
+		u1,
+	); !errors.Is(
+		err,
+		ErrBookingCannotCancel,
+	) {
+		t.Errorf(
+			"same-day check_in cancel err = %v, want ErrBookingCannotCancel",
+			err,
+		)
 	}
 
 	if err := br.CompleteHotelBooking(h.ctx, bToday); err != nil {
 		t.Fatalf("CompleteHotelBooking: %v", err)
 	}
-	if err := br.CompleteHotelBooking(h.ctx, bToday); !errors.Is(err, ErrBookingCannotComplete) {
+	if err := br.CompleteHotelBooking(
+		h.ctx,
+		bToday,
+	); !errors.Is(
+		err,
+		ErrBookingCannotComplete,
+	) {
 		t.Errorf("double complete err = %v, want ErrBookingCannotComplete", err)
 	}
-	if err := br.CompleteHotelBooking(h.ctx, uuid.New()); !errors.Is(err, ErrBookingNotFound) {
+	if err := br.CompleteHotelBooking(
+		h.ctx,
+		uuid.New(),
+	); !errors.Is(
+		err,
+		ErrBookingNotFound,
+	) {
 		t.Errorf("missing complete err = %v, want ErrBookingNotFound", err)
 	}
-	if err := br.CancelHotelBooking(h.ctx, bToday, u1); !errors.Is(err, ErrBookingCannotCancel) {
+	if err := br.CancelHotelBooking(
+		h.ctx,
+		bToday,
+		u1,
+	); !errors.Is(
+		err,
+		ErrBookingCannotCancel,
+	) {
 		t.Errorf("cancel completed err = %v, want ErrBookingCannotCancel", err)
 	}
 }
@@ -346,7 +411,11 @@ func TestBookingQueries(t *testing.T) {
 	}
 
 	b1, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
-		UserID: u1, RoomID: room1, CheckIn: futureDate(10), CheckOut: futureDate(11), Guests: 1,
+		UserID:   u1,
+		RoomID:   room1,
+		CheckIn:  futureDate(10),
+		CheckOut: futureDate(11),
+		Guests:   1,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -354,7 +423,11 @@ func TestBookingQueries(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 
 	b2, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
-		UserID: u2, RoomID: room2, CheckIn: futureDate(10), CheckOut: futureDate(11), Guests: 1,
+		UserID:   u2,
+		RoomID:   room2,
+		CheckIn:  futureDate(10),
+		CheckOut: futureDate(11),
+		Guests:   1,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +448,13 @@ func TestBookingQueries(t *testing.T) {
 		t.Fatalf("GetHotelBookingsByHotelID = (%+v, %v)", byHotel, err)
 	}
 
-	byRoom, err := br.GetHotelBookingsByRoomID(h.ctx, room2, 0, 100, []domain.BookingStatus{domain.BookingConfirmed})
+	byRoom, err := br.GetHotelBookingsByRoomID(
+		h.ctx,
+		room2,
+		0,
+		100,
+		[]domain.BookingStatus{domain.BookingConfirmed},
+	)
 	if err != nil || len(byRoom) != 1 || byRoom[0].HotelID != hotel2 {
 		t.Fatalf("GetHotelBookingsByRoomID = (%+v, %v)", byRoom, err)
 	}
@@ -392,23 +471,44 @@ func TestCompleteExpiredHotelBookings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pastConfirmed, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
-		UserID: u, RoomID: roomID, CheckIn: futureDate(-3), CheckOut: futureDate(0), Guests: 1,
-	})
+	pastConfirmed, err := br.CreateHotelBooking(
+		h.ctx,
+		domain.HotelBookingCreate{
+			UserID:   u,
+			RoomID:   roomID,
+			CheckIn:  futureDate(-3),
+			CheckOut: futureDate(0),
+			Guests:   1,
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	futureConfirmed, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
-		UserID: u, RoomID: roomID, CheckIn: futureDate(5), CheckOut: futureDate(7), Guests: 1,
-	})
+	futureConfirmed, err := br.CreateHotelBooking(
+		h.ctx,
+		domain.HotelBookingCreate{
+			UserID:   u,
+			RoomID:   roomID,
+			CheckIn:  futureDate(5),
+			CheckOut: futureDate(7),
+			Guests:   1,
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	pastCancelled, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
-		UserID: u, RoomID: roomID, CheckIn: futureDate(10), CheckOut: futureDate(12), Guests: 1,
-	})
+	pastCancelled, err := br.CreateHotelBooking(
+		h.ctx,
+		domain.HotelBookingCreate{
+			UserID:   u,
+			RoomID:   roomID,
+			CheckIn:  futureDate(10),
+			CheckOut: futureDate(12),
+			Guests:   1,
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +544,10 @@ func TestCompleteExpiredHotelBookings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if gotFuture.Status != domain.BookingConfirmed {
-		t.Errorf("futureConfirmed status = %q, want confirmed", gotFuture.Status)
+		t.Errorf(
+			"futureConfirmed status = %q, want confirmed",
+			gotFuture.Status,
+		)
 	}
 
 	gotCancelled, err := br.GetHotelBookingByID(h.ctx, pastCancelled)
@@ -452,6 +555,9 @@ func TestCompleteExpiredHotelBookings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if gotCancelled.Status != domain.BookingCancelled {
-		t.Errorf("pastCancelled status = %q, want cancelled", gotCancelled.Status)
+		t.Errorf(
+			"pastCancelled status = %q, want cancelled",
+			gotCancelled.Status,
+		)
 	}
 }

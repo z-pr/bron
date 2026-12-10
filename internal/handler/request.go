@@ -10,6 +10,9 @@ import (
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/z-pr/bron/pkg/validate"
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
 var ErrInvalidUUIDFormat = errors.New("invalid UUID format")
@@ -42,13 +45,27 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	}
 
 	if se, ok := errors.AsType[*json.SemanticError](err); ok {
-		writeError(w, r, invalidFields(FieldError{
-			fieldOf(se),
-			"invalid_field",
-			"Поле «" + fieldOf(
-				se,
-			) + "» заполнено неверно либо не поддерживается",
-		}))
+		field := fieldOf(se)
+		switch {
+		case errors.Is(se.Err, xtime.ErrInvalidDate):
+			writeError(w, r, invalidFields(FieldError{
+				field,
+				codeInvalidDate,
+				field + " должен быть датой в формате ГГГГ-ММ-ДД",
+			}))
+		case errors.Is(se.Err, xtime.ErrInvalidDuration):
+			writeError(w, r, invalidFields(FieldError{
+				field,
+				codeInvalidFormat,
+				"Некорректный формат длительности",
+			}))
+		default:
+			writeError(w, r, invalidFields(FieldError{
+				field,
+				"invalid_field",
+				"Поле «" + field + "» заполнено неверно либо не поддерживается",
+			}))
+		}
 		return false
 	}
 
@@ -62,6 +79,40 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 
 	writeError(w, r, errInternal)
 	return false
+}
+
+func decodeAndValidate[T any](
+	w http.ResponseWriter,
+	r *http.Request,
+	dst *T,
+) bool {
+	if !decodeBody(w, r, dst) {
+		return false
+	}
+
+	if err := validate.Struct(dst); err != nil {
+		writeError(w, r, err)
+		return false
+	}
+
+	return true
+}
+
+func decodeAndValidateUpdate[T any](
+	w http.ResponseWriter,
+	r *http.Request,
+	dst *T,
+) bool {
+	if !decodeBody(w, r, dst) {
+		return false
+	}
+
+	if err := validate.Update(dst); err != nil {
+		writeError(w, r, err)
+		return false
+	}
+
+	return true
 }
 
 func fieldOf(se *json.SemanticError) string {

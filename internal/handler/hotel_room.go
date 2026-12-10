@@ -54,21 +54,21 @@ type HotelRoomService interface {
 }
 
 type hotelRoomCreateRequest struct {
-	ClassID    string  `json:"class_id"`
-	Name       string  `json:"name"`
-	MaxPersons int16   `json:"max_persons"`
-	NightPrice float64 `json:"night_price"`
+	ClassID    uuid.UUID `json:"class_id" validate:"required"`
+	Name       string    `json:"name" validate:"text=50"`
+	MaxPersons int16     `json:"max_persons" validate:"gt=0"`
+	NightPrice float64   `json:"night_price" validate:"gt=0"`
 }
 
 type hotelRoomUpdateRequest struct {
-	ClassID    domain.Null[string]  `json:"class_id"`
-	Name       domain.Null[string]  `json:"name"`
-	MaxPersons domain.Null[int16]   `json:"max_persons"`
-	NightPrice domain.Null[float64] `json:"night_price"`
+	ClassID    domain.Null[uuid.UUID] `json:"class_id"`
+	Name       domain.Null[string]    `json:"name" validate:"text=50"`
+	MaxPersons domain.Null[int16]     `json:"max_persons" validate:"gt=0"`
+	NightPrice domain.Null[float64]   `json:"night_price" validate:"gt=0"`
 }
 
 type roomStatusRequest struct {
-	Status domain.RoomStatus `json:"status"`
+	Status domain.RoomStatus `json:"status" validate:"oneof=active|unavailable|archived"`
 }
 
 func RegisterHotelRoomHandler(
@@ -111,18 +111,7 @@ func createRoom(s HotelRoomService) http.HandlerFunc {
 		}
 
 		var req hotelRoomCreateRequest
-		if !decodeBody(w, r, &req) {
-			return
-		}
-
-		classID, err := parseID(req.ClassID)
-		if err != nil {
-			writeError(
-				w,
-				r,
-				invalidFields(*fieldInvalid("class_id", codeInvalidUUID,
-					msgClassIDUUID)),
-			)
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -131,7 +120,7 @@ func createRoom(s HotelRoomService) http.HandlerFunc {
 
 		id, err := s.CreateRoom(ctx, actorID, domain.HotelRoomCreate{
 			HotelID:    hotelID,
-			ClassID:    classID,
+			ClassID:    req.ClassID,
 			Name:       req.Name,
 			MaxPersons: req.MaxPersons,
 			NightPrice: req.NightPrice,
@@ -171,28 +160,16 @@ func updateRoom(s HotelRoomService) http.HandlerFunc {
 		}
 
 		var req hotelRoomUpdateRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidateUpdate(w, r, &req) {
 			return
 		}
 
-		var upd domain.HotelRoomUpdate
-		if req.ClassID.Valid {
-			cid, err := parseID(req.ClassID.Val)
-			if err != nil {
-				writeError(
-					w,
-					r,
-					invalidFields(*fieldInvalid("class_id", codeInvalidUUID,
-						msgClassIDUUID)),
-				)
-				return
-			}
-			upd.ClassID = domain.Some(cid)
+		upd := domain.HotelRoomUpdate{
+			ClassID:    req.ClassID,
+			Name:       req.Name,
+			MaxPersons: req.MaxPersons,
+			NightPrice: req.NightPrice,
 		}
-
-		upd.Name = req.Name
-		upd.MaxPersons = req.MaxPersons
-		upd.NightPrice = req.NightPrice
 
 		ctx, cancel := callContext(r)
 		defer cancel()
@@ -373,7 +350,7 @@ func setRoomStatus(s HotelRoomService) http.HandlerFunc {
 		}
 
 		var req roomStatusRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 

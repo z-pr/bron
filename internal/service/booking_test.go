@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
 type fakeBookingRepo struct {
@@ -117,9 +117,8 @@ func TestBookingServiceDelegationAndErrors(t *testing.T) {
 	svc := NewBookingService(repo)
 	ctx := context.Background()
 
-	now := time.Now().UTC()
-	checkIn := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
-	checkOut := checkIn.AddDate(0, 0, 2)
+	checkIn := xtime.TodayUTC().AddDays(1)
+	checkOut := checkIn.AddDays(2)
 
 	gotID, err := svc.CreateHotelBooking(ctx, domain.HotelBookingCreate{
 		UserID:   userID,

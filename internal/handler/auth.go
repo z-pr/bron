@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 	"uuid"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/router"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 const requestTimeout = 3 * time.Second
@@ -91,13 +93,22 @@ func logout(s AuthService) http.HandlerFunc {
 			return
 		}
 
+		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
+		if refTok == "" {
+			writeError(w, r, validate.Fields(validate.FieldError{
+				Field: "Refresh-Token",
+				Code:  validate.CodeRequired,
+			}))
+			return
+		}
+
 		ctx, cancel := callContext(r)
 		defer cancel()
 
 		if err := s.RevokeSession(
 			ctx,
 			uID,
-			r.Header.Get("Refresh-Token"),
+			refTok,
 			jtiOf(r),
 		); err != nil {
 			writeError(w, r, err)
@@ -111,7 +122,7 @@ func logout(s AuthService) http.HandlerFunc {
 func register(s AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.UserRegisterRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -131,7 +142,7 @@ func register(s AuthService) http.HandlerFunc {
 func refresh(s AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.UserRefreshRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -151,7 +162,7 @@ func refresh(s AuthService) http.HandlerFunc {
 func login(s AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.UserLoginRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -171,7 +182,7 @@ func login(s AuthService) http.HandlerFunc {
 func restore(s AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.UserRestoreRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 

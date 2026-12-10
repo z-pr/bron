@@ -10,6 +10,7 @@ import (
 
 	"github.com/z-pr/bron/internal/repository"
 	"github.com/z-pr/bron/internal/service"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 func TestTranslate(t *testing.T) {
@@ -162,8 +163,8 @@ func TestMessagesAreRussianAndClean(t *testing.T) {
 }
 
 func TestTranslateServiceValidationAndRefreshErrors(t *testing.T) {
-	ve := translate(&service.ValidationError{
-		Fields: []service.FieldError{{Field: "email", Code: service.CodeRequired}},
+	ve := translate(&validate.Error{
+		Fields: []validate.FieldError{{Field: "email", Code: validate.CodeRequired}},
 	})
 	if ve.Kind != Invalid || ve.Code != codeValidationFailed {
 		t.Fatalf("got (%v, %q), want (Invalid, %q)", ve.Kind, ve.Code, codeValidationFailed)

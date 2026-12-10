@@ -6,6 +6,7 @@ import (
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type HotelRoomRepository interface {
@@ -67,26 +68,6 @@ func (s *HotelRoomService) CreateRoom(
 	actorID uuid.UUID,
 	c domain.HotelRoomCreate,
 ) (uuid.UUID, error) {
-	var fields []FieldError
-
-	name, fe := validTextField("name", c.Name, roomNameMax)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if c.MaxPersons <= 0 {
-		fields = append(fields, FieldError{Field: "max_persons", Code: CodeTooSmall})
-	}
-
-	if c.NightPrice <= 0 {
-		fields = append(fields, FieldError{Field: "night_price", Code: CodeTooSmall})
-	}
-
-	if len(fields) > 0 {
-		return uuid.Nil(), invalidFields(fields...)
-	}
-
-	c.Name = name
 	c.CreatedBy = actorID
 
 	id, err := s.r.CreateRoom(ctx, c)
@@ -118,34 +99,6 @@ func (s *HotelRoomService) UpdateRoom(
 	actorID, id, hotelID uuid.UUID,
 	u domain.HotelRoomUpdate,
 ) error {
-	if !u.ClassID.Valid && !u.Name.Valid &&
-		!u.MaxPersons.Valid && !u.NightPrice.Valid {
-		return invalidFields(FieldError{Field: "body", Code: CodeEmptyUpdate})
-	}
-
-	var fields []FieldError
-
-	if u.Name.Valid {
-		v, fe := validTextField("name", u.Name.Val, roomNameMax)
-		if fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			u.Name = domain.Some(v)
-		}
-	}
-
-	if u.MaxPersons.Valid && u.MaxPersons.Val <= 0 {
-		fields = append(fields, FieldError{Field: "max_persons", Code: CodeTooSmall})
-	}
-
-	if u.NightPrice.Valid && u.NightPrice.Val <= 0 {
-		fields = append(fields, FieldError{Field: "night_price", Code: CodeTooSmall})
-	}
-
-	if len(fields) > 0 {
-		return invalidFields(fields...)
-	}
-
 	if err := s.r.UpdateRoom(ctx, id, hotelID, u); err != nil {
 		return err
 	}
@@ -187,7 +140,7 @@ func (s *HotelRoomService) GetHotelRooms(
 	f domain.HotelRoomFilter,
 	forStaff bool,
 ) ([]domain.HotelRoom, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -202,7 +155,7 @@ func (s *HotelRoomService) GetHotelRooms(
 			case domain.RoomActive, domain.RoomUnavailable, domain.RoomArchived:
 				normalized = append(normalized, st)
 			default:
-				fields = append(fields, FieldError{Field: "status", Code: CodeInvalidValue})
+				fields = append(fields, validate.FieldError{Field: "status", Code: validate.CodeInvalidValue})
 				normalized = nil
 			}
 			if normalized == nil {
@@ -213,17 +166,17 @@ func (s *HotelRoomService) GetHotelRooms(
 	}
 
 	if f.MinPersons.Valid && f.MinPersons.Val <= 0 {
-		fields = append(fields, FieldError{Field: "min_persons", Code: CodeTooSmall})
+		fields = append(fields, validate.FieldError{Field: "min_persons", Code: validate.CodeTooSmall})
 	}
 	if f.MinPrice.Valid && f.MinPrice.Val <= 0 {
-		fields = append(fields, FieldError{Field: "min_price", Code: CodeTooSmall})
+		fields = append(fields, validate.FieldError{Field: "min_price", Code: validate.CodeTooSmall})
 	}
 	if f.MaxPrice.Valid && f.MaxPrice.Val <= 0 {
-		fields = append(fields, FieldError{Field: "max_price", Code: CodeTooSmall})
+		fields = append(fields, validate.FieldError{Field: "max_price", Code: validate.CodeTooSmall})
 	}
 
 	if len(fields) > 0 {
-		return nil, invalidFields(fields...)
+		return nil, validate.Fields(fields...)
 	}
 
 	if forStaff {
@@ -237,12 +190,6 @@ func (s *HotelRoomService) SetRoomStatus(
 	actorID, id, hotelID uuid.UUID,
 	status domain.RoomStatus,
 ) error {
-	switch status {
-	case domain.RoomActive, domain.RoomUnavailable, domain.RoomArchived:
-	default:
-		return invalidFields(FieldError{Field: "status", Code: CodeInvalidValue})
-	}
-
 	if err := s.r.SetRoomStatus(ctx, id, hotelID, status); err != nil {
 		return err
 	}

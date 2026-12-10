@@ -2,14 +2,17 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
+	"strings"
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/router"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type ActivationLinkService interface {
@@ -45,8 +48,8 @@ type ActivationLinkService interface {
 }
 
 type activateLinkRequest struct {
-	Login    string `json:"login"`
-	Password string `json:"password"`
+	Login    string `json:"login"    validate:"login"`
+	Password string `json:"password" validate:"password"`
 }
 
 func RegisterActivationLinkHandler(
@@ -82,6 +85,30 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 			return
 		}
 
+		var fields []validate.FieldError
+
+		secret := strings.TrimSpace(first(r.URL.Query(), "secret"))
+		if secret == "" {
+			fields = append(fields, validate.FieldError{
+				Field: "secret",
+				Code:  validate.CodeRequired,
+			})
+		}
+
+		if err := validate.Struct(&req); err != nil {
+			if ve, ok := errors.AsType[*validate.Error](err); ok {
+				fields = append(fields, ve.Fields...)
+			} else {
+				writeError(w, r, err)
+				return
+			}
+		}
+
+		if len(fields) > 0 {
+			writeError(w, r, validate.Fields(fields...))
+			return
+		}
+
 		ctx, cancel := callContext(r)
 		defer cancel()
 
@@ -89,7 +116,7 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 			ctx,
 			clientIP(r),
 			id,
-			first(r.URL.Query(), "secret"),
+			secret,
 			req.Login,
 			req.Password,
 		)

@@ -7,6 +7,7 @@ import (
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type StaffActivityRepository interface {
@@ -64,7 +65,7 @@ func (s *StaffActivityService) GetActivities(
 	offset, limit uint64,
 	f domain.StaffActivityFilter,
 ) ([]domain.StaffActivity, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -80,7 +81,7 @@ func (s *StaffActivityService) GetActivities(
 			domain.EntityHotelRoom:
 			f.EntityType = domain.Some(et)
 		default:
-			fields = append(fields, FieldError{Field: "entity_type", Code: CodeInvalidValue})
+			fields = append(fields, validate.FieldError{Field: "entity_type", Code: validate.CodeInvalidValue})
 		}
 	}
 
@@ -95,7 +96,7 @@ func (s *StaffActivityService) GetActivities(
 				domain.ActivityStatusChange:
 				normalized = append(normalized, a)
 			default:
-				fields = append(fields, FieldError{Field: "action", Code: CodeInvalidValue})
+				fields = append(fields, validate.FieldError{Field: "action", Code: validate.CodeInvalidValue})
 				normalized = nil
 			}
 			if normalized == nil {
@@ -106,7 +107,7 @@ func (s *StaffActivityService) GetActivities(
 	}
 
 	if len(fields) > 0 {
-		return nil, invalidFields(fields...)
+		return nil, validate.Fields(fields...)
 	}
 
 	return s.r.GetActivities(ctx, offset, limit, f)

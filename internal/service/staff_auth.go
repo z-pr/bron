@@ -65,22 +65,7 @@ func (s *StaffAuthService) StaffLogin(
 	ip netip.Addr,
 	login, password string,
 ) (domain.TokenResponse, error) {
-	var fields []FieldError
-
-	normLogin, fe := validLogin(login)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if fe := validPassword("password", password); fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if len(fields) > 0 {
-		return domain.TokenResponse{}, invalidFields(fields...)
-	}
-
-	staff, err := s.staff.GetStaffCredentials(ctx, normLogin)
+	staff, err := s.staff.GetStaffCredentials(ctx, login)
 	if err != nil {
 		if errors.Is(err, repository.ErrStaffNotFound) {
 			return domain.TokenResponse{}, ErrInvalidCredentials

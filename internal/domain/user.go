@@ -42,19 +42,19 @@ type UserCredentials struct {
 }
 
 type UserLoginRequest struct {
-	Unq      string `json:"unq"`
-	Password string `json:"password"`
+	Unq      string `json:"unq" validate:"identifier"`
+	Password string `json:"password" validate:"password"`
 }
 
 type UserRegisterRequest struct {
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Phone    string `json:"phone_number"`
-	Password string `json:"password"`
+	Name     string `json:"name" validate:"name"`
+	Email    string `json:"email" validate:"email"`
+	Phone    string `json:"phone_number" validate:"phone"`
+	Password string `json:"password" validate:"password"`
 }
 
 type UserRefreshRequest struct {
-	Refresh string `json:"refresh_token"`
+	Refresh string `json:"refresh_token" validate:"required"`
 }
 
 type UserCreateDB struct {
@@ -65,17 +65,17 @@ type UserCreateDB struct {
 }
 
 type UserUpdatePassword struct {
-	NewPassword string `json:"new_password"`
+	NewPassword string `json:"new_password" validate:"password"`
 }
 
 type UserUpdate struct {
-	Email Null[string] `json:"email"`
-	Phone Null[string] `json:"phone_number"`
-	Name  Null[string] `json:"name"`
+	Email Null[string] `json:"email" validate:"email"`
+	Phone Null[string] `json:"phone_number" validate:"phone"`
+	Name  Null[string] `json:"name" validate:"name"`
 }
 
 type UserRestoreRequest struct {
-	Unq         string `json:"unq"`
-	Password    string `json:"password"`
-	NewPassword string `json:"new_password"`
+	Unq         string `json:"unq" validate:"identifier"`
+	Password    string `json:"password" validate:"password"`
+	NewPassword string `json:"new_password" validate:"password"`
 }

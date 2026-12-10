@@ -67,10 +67,10 @@ type HotelCreate struct {
 }
 
 type HotelUpdate struct {
-	Name    Null[string] `json:"name"`
-	Country Null[string] `json:"country"`
-	City    Null[string] `json:"city"`
-	Address Null[string] `json:"address"`
+	Name    Null[string] `json:"name" validate:"text=120"`
+	Country Null[string] `json:"country" validate:"text=100"`
+	City    Null[string] `json:"city" validate:"text=100"`
+	Address Null[string] `json:"address" validate:"text=250"`
 }
 
 type HotelFilter struct {
@@ -140,10 +140,10 @@ type HotelRoomCreate struct {
 }
 
 type HotelRoomUpdate struct {
-	Name       Null[string]    `json:"name"`
-	NightPrice Null[float64]   `json:"night_price"`
-	MaxPersons Null[int16]     `json:"max_persons"`
-	ClassID    Null[uuid.UUID] `json:"class_id"`
+	Name       Null[string]
+	NightPrice Null[float64]
+	MaxPersons Null[int16]
+	ClassID    Null[uuid.UUID]
 }
 
 type HotelRoomFilter struct {

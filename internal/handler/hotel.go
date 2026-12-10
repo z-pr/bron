@@ -87,14 +87,14 @@ type idResponse struct {
 }
 
 type hotelCreateRequest struct {
-	Name    string `json:"name"`
-	Country string `json:"country"`
-	City    string `json:"city"`
-	Address string `json:"address"`
+	Name    string `json:"name" validate:"text=120"`
+	Country string `json:"country" validate:"text=100"`
+	City    string `json:"city" validate:"text=100"`
+	Address string `json:"address" validate:"text=250"`
 }
 
 type hotelStatusRequest struct {
-	Status domain.HotelStatus `json:"status"`
+	Status domain.HotelStatus `json:"status" validate:"oneof=active|unavailable|archived"`
 }
 
 type hotelContactCreateRequest struct {
@@ -103,7 +103,7 @@ type hotelContactCreateRequest struct {
 }
 
 type roomClassCreateRequest struct {
-	Name string `json:"name"`
+	Name string `json:"name" validate:"text=50"`
 }
 
 func MountHotels(
@@ -168,7 +168,7 @@ func createHotel(s HotelService) http.HandlerFunc {
 		}
 
 		var req hotelCreateRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -205,7 +205,7 @@ func updateHotel(s HotelService) http.HandlerFunc {
 		}
 
 		var req domain.HotelUpdate
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidateUpdate(w, r, &req) {
 			return
 		}
 
@@ -304,7 +304,7 @@ func setHotelStatus(s HotelService) http.HandlerFunc {
 		}
 
 		var req hotelStatusRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -438,7 +438,7 @@ func createRoomClass(s HotelService) http.HandlerFunc {
 		}
 
 		var req roomClassCreateRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 

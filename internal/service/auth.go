@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"time"
+	"unsafe"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/cred"
@@ -45,22 +46,7 @@ func (s *AuthService) Login(
 	ip netip.Addr,
 	u domain.UserLoginRequest,
 ) (domain.TokenResponse, error) {
-	var fields []FieldError
-
-	unq, fe := validIdentifier(u.Unq)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if fe := validPassword("password", u.Password); fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if len(fields) > 0 {
-		return domain.TokenResponse{}, invalidFields(fields...)
-	}
-
-	user, err := s.r.GetCredentials(ctx, unq)
+	user, err := s.r.GetCredentials(ctx, u.Unq)
 	if err != nil {
 		if errors.Is(err, repository.ErrUserNotFound) {
 			return domain.TokenResponse{}, ErrInvalidCredentials
@@ -77,7 +63,12 @@ func (s *AuthService) Login(
 		return domain.TokenResponse{}, ErrInvalidCredentials
 	}
 
-	accessToken, err := cred.GenerateToken(user.ID, domain.RoleUser, s.accessTTL, s.accessSecret)
+	accessToken, err := cred.GenerateToken(
+		user.ID,
+		domain.RoleUser,
+		s.accessTTL,
+		s.accessSecret,
+	)
 	if err != nil {
 		return domain.TokenResponse{}, err
 	}
@@ -102,31 +93,6 @@ func (s *AuthService) Register(
 	ip netip.Addr,
 	u domain.UserRegisterRequest,
 ) (domain.TokenResponse, error) {
-	var fields []FieldError
-
-	name, fe := validNameField("name", u.Name)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	email, fe := validEmail("email", u.Email)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	phone, fe := validPhone("phone_number", u.Phone)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if fe := validPassword("password", u.Password); fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if len(fields) > 0 {
-		return domain.TokenResponse{}, invalidFields(fields...)
-	}
-
 	passHash, err := cred.GenerateHash(u.Password, &cred.DefaultParams)
 	if err != nil {
 		return domain.TokenResponse{}, err
@@ -138,10 +104,10 @@ func (s *AuthService) Register(
 	}
 
 	uc := domain.UserCreateDB{
-		Email:        email,
-		Phone:        phone,
+		Email:        u.Email,
+		Phone:        u.Phone,
 		PasswordHash: string(passHash),
-		Name:         name,
+		Name:         u.Name,
 	}
 
 	userID, err := s.r.CreateUserWithSession(ctx, uc, refHash, ip)
@@ -149,7 +115,12 @@ func (s *AuthService) Register(
 		return domain.TokenResponse{}, err
 	}
 
-	accessToken, err := cred.GenerateToken(userID, domain.RoleUser, s.accessTTL, s.accessSecret)
+	accessToken, err := cred.GenerateToken(
+		userID,
+		domain.RoleUser,
+		s.accessTTL,
+		s.accessSecret,
+	)
 	if err != nil {
 		return domain.TokenResponse{}, err
 	}
@@ -195,26 +166,7 @@ func (s *AuthService) Restore(
 	ctx context.Context,
 	u domain.UserRestoreRequest,
 ) error {
-	var fields []FieldError
-
-	unq, fe := validIdentifier(u.Unq)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if fe := validPassword("password", u.Password); fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if fe := validPassword("new_password", u.NewPassword); fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	if len(fields) > 0 {
-		return invalidFields(fields...)
-	}
-
-	user, err := s.r.GetDeletedCredentials(ctx, unq)
+	user, err := s.r.GetDeletedCredentials(ctx, u.Unq)
 	if err != nil {
 		if errors.Is(err, repository.ErrUserNotFound) {
 			return ErrInvalidCredentials
@@ -236,5 +188,9 @@ func (s *AuthService) Restore(
 		return err
 	}
 
-	return s.r.RestoreUser(ctx, user.ID, string(passHash))
+	return s.r.RestoreUser(
+		ctx,
+		user.ID,
+		unsafe.String(unsafe.SliceData(passHash), len(passHash)),
+	)
 }

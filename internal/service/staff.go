@@ -8,6 +8,7 @@ import (
 
 	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type StaffRepository interface {
@@ -61,29 +62,6 @@ func (s *StaffService) CreateStaff(
 	ctx context.Context,
 	c domain.StaffCreate,
 ) (domain.ActivationLinkCreated, error) {
-	var fields []FieldError
-
-	firstName, fe := validNameField("first_name", c.FirstName)
-	if fe != nil {
-		fields = append(fields, *fe)
-	}
-
-	var lastName domain.Null[string]
-	if c.LastName.Valid {
-		ln, fe := validNameField("last_name", c.LastName.Val)
-		if fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			lastName = domain.Some(ln)
-		}
-	}
-
-	if len(fields) > 0 {
-		return domain.ActivationLinkCreated{}, invalidFields(fields...)
-	}
-
-	c.FirstName = firstName
-	c.LastName = lastName
 	c.PasswordHash = ""
 
 	secret, err := cred.RandomToken(15)
@@ -130,12 +108,7 @@ func (s *StaffService) GetStaffByLogin(
 	ctx context.Context,
 	login string,
 ) (domain.StaffSafe, error) {
-	norm, fe := validLogin(login)
-	if fe != nil {
-		return domain.StaffSafe{}, invalidFields(*fe)
-	}
-
-	return s.r.GetStaffByLogin(ctx, norm)
+	return s.r.GetStaffByLogin(ctx, login)
 }
 
 func (s *StaffService) GetStaff(
@@ -143,7 +116,7 @@ func (s *StaffService) GetStaff(
 	offset, limit uint64,
 	kinds []domain.StaffKind,
 ) ([]domain.StaffSafe, error) {
-	var fields []FieldError
+	var fields []validate.FieldError
 
 	offset, limit, fe := normalizePage(offset, limit)
 	if fe != nil {
@@ -160,7 +133,7 @@ func (s *StaffService) GetStaff(
 			case domain.StaffPending, domain.StaffActivated, domain.StaffBlocked:
 				normalized = append(normalized, k)
 			default:
-				fields = append(fields, FieldError{Field: "status", Code: CodeInvalidValue})
+				fields = append(fields, validate.FieldError{Field: "status", Code: validate.CodeInvalidValue})
 				normalized = nil
 			}
 			if normalized == nil {
@@ -171,7 +144,7 @@ func (s *StaffService) GetStaff(
 	}
 
 	if len(fields) > 0 {
-		return nil, invalidFields(fields...)
+		return nil, validate.Fields(fields...)
 	}
 
 	return s.r.GetStaff(ctx, offset, limit, kinds)
@@ -182,10 +155,6 @@ func (s *StaffService) UpdatePassword(
 	id uuid.UUID,
 	pass string,
 ) error {
-	if fe := validPassword("new_password", pass); fe != nil {
-		return invalidFields(*fe)
-	}
-
 	passHash, err := cred.GenerateHash(pass, &cred.DefaultParams)
 	if err != nil {
 		return err

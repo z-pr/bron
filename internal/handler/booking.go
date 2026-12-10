@@ -4,13 +4,13 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/router"
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
 type BookingService interface {
@@ -58,10 +58,10 @@ type BookingService interface {
 }
 
 type hotelBookingCreateRequest struct {
-	RoomID   string `json:"room_id"`
-	CheckIn  string `json:"check_in"`
-	CheckOut string `json:"check_out"`
-	Guests   int16  `json:"guests"`
+	RoomID   uuid.UUID  `json:"room_id" validate:"required"`
+	CheckIn  xtime.Date `json:"check_in" validate:"required"`
+	CheckOut xtime.Date `json:"check_out" validate:"required"`
+	Guests   int16      `json:"guests" validate:"gt=0"`
 }
 
 func MountBookings(
@@ -101,38 +101,7 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 		}
 
 		var req hotelBookingCreateRequest
-		if !decodeBody(w, r, &req) {
-			return
-		}
-
-		var fields []FieldError
-
-		roomID, err := parseID(strings.TrimSpace(req.RoomID))
-		if err != nil {
-			fields = append(fields, *fieldInvalid("room_id", codeInvalidUUID,
-				msgRoomIDUUID))
-		}
-
-		checkIn, inErr := time.Parse(
-			time.DateOnly,
-			strings.TrimSpace(req.CheckIn),
-		)
-		if inErr != nil {
-			fields = append(fields, *fieldInvalid("check_in", codeInvalidDate,
-				"check_in должен быть датой в формате ГГГГ-ММ-ДД"))
-		}
-
-		checkOut, outErr := time.Parse(
-			time.DateOnly,
-			strings.TrimSpace(req.CheckOut),
-		)
-		if outErr != nil {
-			fields = append(fields, *fieldInvalid("check_out", codeInvalidDate,
-				"check_out должен быть датой в формате ГГГГ-ММ-ДД"))
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -141,9 +110,9 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 
 		id, err := s.CreateHotelBooking(ctx, domain.HotelBookingCreate{
 			UserID:   userID,
-			RoomID:   roomID,
-			CheckIn:  checkIn,
-			CheckOut: checkOut,
+			RoomID:   req.RoomID,
+			CheckIn:  req.CheckIn,
+			CheckOut: req.CheckOut,
 			Guests:   req.Guests,
 		})
 		if err != nil {

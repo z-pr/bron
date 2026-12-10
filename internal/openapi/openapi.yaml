@@ -761,10 +761,10 @@ components:
               format: uuid
             check_in:
               type: string
-              format: date-time
+              format: date
             check_out:
               type: string
-              format: date-time
+              format: date
             night_price:
               type: number
             guests:

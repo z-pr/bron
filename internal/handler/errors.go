@@ -9,6 +9,7 @@ import (
 
 	"github.com/z-pr/bron/internal/repository"
 	"github.com/z-pr/bron/internal/service"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type Kind int
@@ -115,7 +116,7 @@ func translate(err error) *Error {
 		return ae
 	}
 
-	if ve, ok := errors.AsType[*service.ValidationError](err); ok {
+	if ve, ok := errors.AsType[*validate.Error](err); ok {
 		fields := make([]FieldError, len(ve.Fields))
 		for i, f := range ve.Fields {
 			fields[i] = FieldError{
@@ -249,69 +250,69 @@ func validationMessage(field, code string) string {
 	switch field {
 	case "email":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите адрес электронной почты"
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Адрес почты не должен превышать 254 символа"
-		case service.CodeInvalidFormat:
+		case validate.CodeInvalidFormat:
 			return msgEmailExample
 		}
 	case "phone_number":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите номер телефона"
-		case service.CodeInvalidFormat:
+		case validate.CodeInvalidFormat:
 			return "Номер телефона должен содержать 10 цифр без кода страны, например 9161234567"
-		case service.CodeNotDigits:
+		case validate.CodeNotDigits:
 			return "Номер телефона может содержать только цифры"
 		}
 	case "unq":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return msgUnqRequired
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Адрес почты не должен превышать 254 символа"
-		case service.CodeNotDigits:
+		case validate.CodeNotDigits:
 			return "Номер телефона может содержать только цифры"
-		case service.CodeInvalidFormat:
+		case validate.CodeInvalidFormat:
 			return "Укажите корректную почту или 10-значный номер телефона"
 		}
 	case "name":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите название или имя"
-		case service.CodeTooShort:
+		case validate.CodeTooShort:
 			return "Имя должно содержать не менее 2 символов"
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Превышена максимальная длина поля «name»"
 		}
 	case "first_name", "last_name":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите имя"
-		case service.CodeTooShort:
+		case validate.CodeTooShort:
 			return "Имя должно содержать не менее 2 символов"
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Имя не должно превышать 30 символов"
 		}
 	case "login":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите логин"
-		case service.CodeTooShort:
+		case validate.CodeTooShort:
 			return "Логин должен содержать не менее 3 символов"
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Логин не должен превышать 50 символов"
-		case service.CodeInvalidFormat:
+		case validate.CodeInvalidFormat:
 			return "Логин может содержать только латинские буквы и цифры"
 		}
 	case "password", "new_password":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите пароль"
-		case service.CodeTooShort:
+		case validate.CodeTooShort:
 			return "Пароль должен содержать не менее 8 символов"
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Пароль не должен превышать 30 символов"
 		}
 	case "refresh_token":
@@ -322,9 +323,9 @@ func validationMessage(field, code string) string {
 		return "Укажите секрет ссылки активации"
 	case "amount":
 		switch code {
-		case service.CodeTooSmall:
+		case validate.CodeTooSmall:
 			return "Сумма пополнения должна быть больше нуля"
-		case service.CodeTooLarge:
+		case validate.CodeTooLarge:
 			return "Максимальная сумма одного пополнения — 500"
 		}
 	case "body":
@@ -334,17 +335,17 @@ func validationMessage(field, code string) string {
 	case "status":
 		return "Недопустимое значение статуса"
 	case "country":
-		if code == service.CodeRequired {
+		if code == validate.CodeRequired {
 			return msgHotelCountryRequired
 		}
 		return msgHotelCountryTooLong
 	case "city":
-		if code == service.CodeRequired {
+		if code == validate.CodeRequired {
 			return msgHotelCityRequired
 		}
 		return msgHotelCityTooLong
 	case "address":
-		if code == service.CodeRequired {
+		if code == validate.CodeRequired {
 			return msgHotelAddressRequired
 		}
 		return msgHotelAddressTooLong
@@ -352,13 +353,13 @@ func validationMessage(field, code string) string {
 		return "Недопустимый тип"
 	case "value":
 		switch code {
-		case service.CodeRequired:
+		case validate.CodeRequired:
 			return "Укажите значение"
-		case service.CodeTooLong:
+		case validate.CodeTooLong:
 			return "Значение не должно превышать 254 символа"
-		case service.CodeNotDigits:
+		case validate.CodeNotDigits:
 			return "Номер телефона может содержать только цифры"
-		case service.CodeInvalidFormat:
+		case validate.CodeInvalidFormat:
 			return "Некорректный формат значения"
 		}
 	case "max_persons":

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -12,7 +11,7 @@ import (
 
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/router"
-	"github.com/z-pr/bron/internal/service"
+	"github.com/z-pr/bron/pkg/validate"
 )
 
 type StaffAuthService interface {
@@ -87,13 +86,13 @@ type StaffUserService interface {
 }
 
 type staffLoginRequest struct {
-	Login    string `json:"login"`
-	Password string `json:"password"`
+	Login    string `json:"login"    validate:"login"`
+	Password string `json:"password" validate:"password"`
 }
 
 type staffCreateRequest struct {
-	FirstName string              `json:"first_name"`
-	LastName  domain.Null[string] `json:"last_name"`
+	FirstName string              `json:"first_name" validate:"name"`
+	LastName  domain.Null[string] `json:"last_name"  validate:"name"`
 }
 
 type accountBalanceResponse struct {
@@ -130,6 +129,7 @@ func RegisterStaffHandler(
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/login", staffLogin(auth))
 		r.Post("/refresh", staffRefresh(auth))
+
 		r.With(
 			router.Auth(accessSecret, revoker),
 			router.RequireRole(domain.RoleAdmin, domain.RoleManager),
@@ -178,7 +178,7 @@ func RegisterStaffHandler(
 func staffLogin(s StaffAuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req staffLoginRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -198,7 +198,7 @@ func staffLogin(s StaffAuthService) http.HandlerFunc {
 func staffRefresh(s StaffAuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req domain.UserRefreshRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -223,13 +223,22 @@ func staffLogout(s StaffAuthService) http.HandlerFunc {
 			return
 		}
 
+		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
+		if refTok == "" {
+			writeError(w, r, validate.Fields(validate.FieldError{
+				Field: "Refresh-Token",
+				Code:  validate.CodeRequired,
+			}))
+			return
+		}
+
 		ctx, cancel := callContext(r)
 		defer cancel()
 
 		if err := s.RevokeSession(
 			ctx,
 			uID,
-			r.Header.Get("Refresh-Token"),
+			refTok,
 			jtiOf(r),
 		); err != nil {
 			writeError(w, r, err)
@@ -270,7 +279,7 @@ func updateStaffPassword(s StaffService) http.HandlerFunc {
 		}
 
 		var up domain.UserUpdatePassword
-		if !decodeBody(w, r, &up) {
+		if !decodeAndValidate(w, r, &up) {
 			return
 		}
 
@@ -528,7 +537,7 @@ func getTopUpByID(s StaffUserService) http.HandlerFunc {
 func createStaff(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req staffCreateRequest
-		if !decodeBody(w, r, &req) {
+		if !decodeAndValidate(w, r, &req) {
 			return
 		}
 
@@ -599,19 +608,22 @@ func getStaffByUnq(s StaffService) http.HandlerFunc {
 			return
 		}
 
+		login, fe := validate.Login("login", raw)
+		if fe != nil {
+			writeError(
+				w,
+				r,
+				invalidFields(*fieldInvalid("unq", codeInvalidFormat,
+					"Параметр unq должен быть UUID или корректным логином")),
+			)
+			return
+		}
+
 		ctx, cancel := callContext(r)
 		defer cancel()
-		st, err := s.GetStaffByLogin(ctx, raw)
+
+		st, err := s.GetStaffByLogin(ctx, login)
 		if err != nil {
-			if _, ok := errors.AsType[*service.ValidationError](err); ok {
-				writeError(
-					w,
-					r,
-					invalidFields(*fieldInvalid("unq", codeInvalidFormat,
-						"Параметр unq должен быть UUID или корректным логином")),
-				)
-				return
-			}
 			writeError(w, r, err)
 			return
 		}
