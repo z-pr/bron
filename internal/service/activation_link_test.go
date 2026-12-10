@@ -96,10 +96,10 @@ func TestActivationLinkServiceCreateAndActivate(t *testing.T) {
 	s := NewActivationLinkService(
 		repo,
 		sessions,
-		ttl,
 		testLinkSecret,
 		"access-secret-for-tests",
 		"refresh-secret-for-tests",
+		ttl,
 		15*time.Minute,
 	)
 
@@ -167,10 +167,10 @@ func TestActivationLinkServiceDelegationAndErrors(t *testing.T) {
 	s := NewActivationLinkService(
 		repo,
 		sessions,
-		time.Hour,
 		testLinkSecret,
 		"access-secret-for-tests",
 		"refresh-secret-for-tests",
+		time.Hour,
 		15*time.Minute,
 	)
 

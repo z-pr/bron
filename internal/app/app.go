@@ -123,10 +123,10 @@ func Run() error {
 	als := service.NewActivationLinkService(
 		&alr,
 		&ur,
-		staffActivationLinkTTL,
 		cfg.LinkSecret,
 		cfg.AccessSecret,
 		cfg.RefreshSecret,
+		staffActivationLinkTTL,
 		cfg.AccessTTL,
 	)
 

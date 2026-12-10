@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"time"
+	"unsafe"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/cred"
@@ -51,20 +52,21 @@ type ActivationLinkService struct {
 	r        ActivationLinkRepository
 	sessions SessionCreator
 
-	linkTTL       time.Duration
 	linkSecret    string
 	accessSecret  string
 	refreshSecret string
-	accessTTL     time.Duration
+
+	linkTTL   time.Duration
+	accessTTL time.Duration
 }
 
 func NewActivationLinkService(
 	r ActivationLinkRepository,
 	sessions SessionCreator,
-	linkTTL time.Duration,
 	linkSecret string,
 	accessSecret string,
 	refreshSecret string,
+	linkTTL time.Duration,
 	accessTTL time.Duration,
 ) ActivationLinkService {
 	return ActivationLinkService{
@@ -129,7 +131,7 @@ func (s *ActivationLinkService) ActivateLink(
 		id,
 		secretHash,
 		login,
-		string(passHash),
+		unsafe.String(unsafe.SliceData(passHash), len(passHash)),
 	)
 	if err != nil {
 		return domain.TokenResponse{}, err
