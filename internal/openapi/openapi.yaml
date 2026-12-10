@@ -1,0 +1,3007 @@
+openapi: 3.1.0
+info:
+  title: bron API
+  version: 1.0.0
+  description: |
+    Hotel booking and account management API.
+
+    Authentication uses JWT Bearer tokens (`Authorization: Bearer <access_token>`)
+    with `sub` (principal UUID), `role` (`user`, `manager`, `admin`), and `jti`.
+    Successful responses return the payload directly without an envelope.
+    Errors return `{"error": {"code", "message", "request_id", "fields"}}` with Russian messages.
+    Rate-limited responses expose `X-RateLimit-Limit`, `X-RateLimit-Remaining`,
+    `X-RateLimit-Reset`, and `Retry-After` headers.
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+tags:
+  - name: Health
+  - name: User Auth
+  - name: User Profile
+  - name: Staff Auth
+  - name: Staff
+  - name: Staff Users & Billing
+  - name: Activation Links
+  - name: Staff Activities
+  - name: Staff Refunds
+  - name: Hotels
+  - name: Hotel Rooms
+  - name: Bookings
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (default 20, clamped at 100).
+      schema:
+        type: integer
+        minimum: 1
+        default: 20
+    OffsetParam:
+      name: offset
+      in: query
+      required: false
+      description: Number of items to skip (default 0, max 16777216).
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 16777216
+        default: 0
+    RefreshTokenHeader:
+      name: Refresh-Token
+      in: header
+      required: true
+      description: Refresh token of the current session to revoke on logout.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Validation failed or malformed JSON
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: validation_failed
+              message: Проверьте правильность заполнения полей
+              request_id: req-123
+              fields:
+                - field: email
+                  code: invalid_format
+                  message: "Некорректный адрес электронной почты, пример: name@example.com"
+    Unauthorized:
+      description: Missing, invalid, or revoked Bearer token
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          example: Bearer realm="bron"
+    InvalidCredentials:
+      description: Invalid credentials or expired/revoked refresh token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: invalid_credentials
+              message: Неверная почта, телефон или пароль
+              request_id: req-123
+    Forbidden:
+      description: Authenticated principal lacks the required role
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: not_found
+              message: Запись не найдена или была удалена
+              request_id: req-123
+    Conflict:
+      description: Resource conflict or invalid state transition
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: already_exists
+              message: Такая запись уже существует
+              request_id: req-123
+    PayloadTooLarge:
+      description: Request body exceeds 1 MiB limit
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: too_large
+              message: Слишком большой запрос
+              request_id: req-123
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            error:
+              code: internal
+              message: Произошла ошибка. Попробуйте повторить позже
+              request_id: req-123
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        request_id:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    IDResponse:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    TokenResponse:
+      type: object
+      required: [access_token, refresh_token]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+    UserRegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [name, email, phone_number, password]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 30
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        phone_number:
+          type: string
+          description: 10 digits without country code (+7 or 8 prefixes accepted).
+          example: "9161234567"
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+    UserLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [unq, password]
+      properties:
+        unq:
+          type: string
+          description: Email address or phone number.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+    UserRefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    UserRestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [unq, password, new_password]
+      properties:
+        unq:
+          type: string
+          description: Email address or phone number.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+        new_password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+    UserUpdatePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [new_password]
+      properties:
+        new_password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+    UserUpdateRequest:
+      type: object
+      additionalProperties: false
+      description: At least one field must be provided and non-null.
+      properties:
+        name:
+          type: ["string", "null"]
+          minLength: 2
+          maxLength: 30
+        email:
+          type: ["string", "null"]
+          format: email
+          maxLength: 254
+        phone_number:
+          type: ["string", "null"]
+    UserSafe:
+      type: object
+      required: [id, name, email, phone_number, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone_number:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: ["string", "null"]
+          format: date-time
+        purge_at:
+          type: string
+          format: date-time
+    SessionList:
+      type: object
+      required: [id, ip, created_at, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ip:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+    AccountSafe:
+      type: object
+      required: [id, balance]
+      properties:
+        id:
+          type: string
+          format: uuid
+        balance:
+          type: number
+    Account:
+      type: object
+      required: [id, user_id, balance]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        balance:
+          type: number
+    AccountBalanceResponse:
+      type: object
+      required: [balance]
+      properties:
+        balance:
+          type: number
+    TopUpRequest:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 500
+    TopUp:
+      type: object
+      required: [id, account_id, amount, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+    Refund:
+      type: object
+      required: [id, booking_id, account_id, amount, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        booking_id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+    StaffLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 3
+          maxLength: 50
+          pattern: "^[a-z0-9]+$"
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+    StaffCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [first_name]
+      properties:
+        first_name:
+          type: string
+          minLength: 2
+          maxLength: 30
+        last_name:
+          type: ["string", "null"]
+          minLength: 2
+          maxLength: 30
+    StaffSafe:
+      type: object
+      required: [id, first_name, last_name, login, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        first_name:
+          type: string
+        last_name:
+          type: ["string", "null"]
+        login:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [pending, activated, blocked]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ActivationLinkCreated:
+      type: object
+      required: [link_id, secret]
+      properties:
+        link_id:
+          type: string
+          format: uuid
+        secret:
+          type: string
+    ActivationLink:
+      type: object
+      required: [id, staff_id, status, created_at, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        staff_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, activated, revoked]
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        activated_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+    ActivateLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 3
+          maxLength: 50
+          pattern: "^[a-z0-9]+$"
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 30
+    StaffActivity:
+      type: object
+      required: [id, staff_id, action, entity_type, entity_id, details, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        staff_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [create, update, delete, status_change]
+        entity_type:
+          type: string
+          enum: [hotel, hotel_contact, hotel_room_class, hotel_room]
+        entity_id:
+          type: string
+          format: uuid
+        details:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+    Hotel:
+      type: object
+      required: [id, name, country, city, address, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        country:
+          type: string
+        city:
+          type: string
+        address:
+          type: string
+        status:
+          type: string
+          enum: [active, unavailable, archived]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: uuid
+    HotelCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, country, city, address]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        country:
+          type: string
+          minLength: 1
+          maxLength: 100
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type: string
+          minLength: 1
+          maxLength: 250
+    HotelUpdateRequest:
+      type: object
+      additionalProperties: false
+      description: At least one field must be provided and non-null.
+      properties:
+        name:
+          type: ["string", "null"]
+          minLength: 1
+          maxLength: 120
+        country:
+          type: ["string", "null"]
+          minLength: 1
+          maxLength: 100
+        city:
+          type: ["string", "null"]
+          minLength: 1
+          maxLength: 100
+        address:
+          type: ["string", "null"]
+          minLength: 1
+          maxLength: 250
+    HotelStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [active, unavailable, archived]
+    HotelContact:
+      type: object
+      required: [id, hotel_id, kind, value, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        hotel_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [phone, email, weburl]
+        value:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: uuid
+    HotelContactCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, value]
+      properties:
+        kind:
+          type: string
+          enum: [phone, email, weburl]
+        value:
+          type: string
+    HotelRoomClass:
+      type: object
+      required: [id, hotel_id, name, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        hotel_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: uuid
+    RoomClassCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+    HotelRoom:
+      type: object
+      required: [id, hotel_id, class_id, name, max_persons, night_price, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        hotel_id:
+          type: string
+          format: uuid
+        class_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        max_persons:
+          type: integer
+        night_price:
+          type: number
+        status:
+          type: string
+          enum: [active, unavailable, archived]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+          format: uuid
+    HotelRoomCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [class_id, name, max_persons, night_price]
+      properties:
+        class_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        max_persons:
+          type: integer
+          minimum: 1
+        night_price:
+          type: number
+          exclusiveMinimum: 0
+    HotelRoomUpdateRequest:
+      type: object
+      additionalProperties: false
+      description: At least one field must be provided and non-null.
+      properties:
+        class_id:
+          type: ["string", "null"]
+          format: uuid
+        name:
+          type: ["string", "null"]
+          minLength: 1
+          maxLength: 50
+        max_persons:
+          type: ["integer", "null"]
+          minimum: 1
+        night_price:
+          type: ["number", "null"]
+          exclusiveMinimum: 0
+    RoomStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [active, unavailable, archived]
+    Booking:
+      type: object
+      required: [id, user_id, kind, status, total_price, service_fee, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [hotel]
+        status:
+          type: string
+          enum: [confirmed, cancelled, completed]
+        total_price:
+          type: number
+        service_fee:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        cancelled_at:
+          type: string
+          format: date-time
+    HotelBooking:
+      allOf:
+        - $ref: "#/components/schemas/Booking"
+        - type: object
+          required: [hotel_id, room_id, check_in, check_out, night_price, guests]
+          properties:
+            hotel_id:
+              type: string
+              format: uuid
+            room_id:
+              type: string
+              format: uuid
+            check_in:
+              type: string
+              format: date-time
+            check_out:
+              type: string
+              format: date-time
+            night_price:
+              type: number
+            guests:
+              type: integer
+    HotelBookingCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [room_id, check_in, check_out, guests]
+      properties:
+        room_id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+          example: "2026-12-20"
+        check_out:
+          type: string
+          format: date
+          example: "2026-12-25"
+        guests:
+          type: integer
+          minimum: 1
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Health check
+      operationId: healthz
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/v1/users/auth/login:
+    post:
+      tags: [User Auth]
+      summary: Log in as a user
+      operationId: userLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserLoginRequest"
+      responses:
+        "200":
+          description: Access and refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/auth/register:
+    post:
+      tags: [User Auth]
+      summary: Register a new user account
+      operationId: userRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRegisterRequest"
+      responses:
+        "200":
+          description: Access and refresh tokens for the new user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/auth/refresh:
+    post:
+      tags: [User Auth]
+      summary: Rotate user refresh token
+      operationId: userRefresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRefreshRequest"
+      responses:
+        "200":
+          description: Rotated token pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/auth/restore:
+    post:
+      tags: [User Auth]
+      summary: Restore a soft-deleted user account and set a new password
+      operationId: userRestore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRestoreRequest"
+      responses:
+        "204":
+          description: Account restored
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/auth/logout:
+    get:
+      tags: [User Auth]
+      summary: Revoke current user session and access token
+      operationId: userLogout
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RefreshTokenHeader"
+      responses:
+        "204":
+          description: Session revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me:
+    get:
+      tags: [User Profile]
+      summary: Get current user profile
+      operationId: getMe
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSafe"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      tags: [User Profile]
+      summary: Partially update current user profile
+      operationId: updateMe
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdateRequest"
+      responses:
+        "204":
+          description: Profile updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    delete:
+      tags: [User Profile]
+      summary: Soft-delete current user account
+      operationId: deleteMe
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Account scheduled for purge
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/password:
+    put:
+      tags: [User Profile]
+      summary: Update current user password and revoke all active sessions
+      operationId: updateMePassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdatePasswordRequest"
+      responses:
+        "204":
+          description: Password updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/sessions:
+    get:
+      tags: [User Profile]
+      summary: List user sessions or fetch a single session by id
+      operationId: getMeSessions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: query
+          required: false
+          description: Session UUID. Cannot be combined with limit or offset.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Single session when id is provided, otherwise list of sessions
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/SessionList"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/account:
+    get:
+      tags: [User Profile]
+      summary: Get current user account balance
+      operationId: getMeAccount
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Account balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSafe"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/top-ups:
+    get:
+      tags: [User Profile]
+      summary: List current user top-ups
+      operationId: listMeTopUps
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Top-ups list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TopUp"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [User Profile]
+      summary: Top up current user account balance
+      operationId: topUpMe
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TopUpRequest"
+      responses:
+        "204":
+          description: Balance topped up
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/top-ups/{id}:
+    get:
+      tags: [User Profile]
+      summary: Get a specific top-up for the current user
+      operationId: getMeTopUpByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Top-up details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopUp"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/refunds:
+    get:
+      tags: [User Profile]
+      summary: List current user refunds
+      operationId: listMeRefunds
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Refunds list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/users/me/refunds/{id}:
+    get:
+      tags: [User Profile]
+      summary: Get a specific refund for the current user
+      operationId: getMeRefundByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Refund details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/auth/login:
+    post:
+      tags: [Staff Auth]
+      summary: Log in as a staff member
+      operationId: staffLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffLoginRequest"
+      responses:
+        "200":
+          description: Access and refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/auth/refresh:
+    post:
+      tags: [Staff Auth]
+      summary: Rotate staff refresh token
+      operationId: staffRefresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRefreshRequest"
+      responses:
+        "200":
+          description: Rotated token pair
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/auth/logout:
+    get:
+      tags: [Staff Auth]
+      summary: Revoke current staff session and access token
+      operationId: staffLogout
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RefreshTokenHeader"
+      responses:
+        "204":
+          description: Session revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/me:
+    get:
+      tags: [Staff]
+      summary: Get current staff profile (admin or manager)
+      operationId: getStaffMe
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Staff profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSafe"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/me/password:
+    put:
+      tags: [Staff]
+      summary: Update current staff password and revoke active sessions (admin or manager)
+      operationId: updateStaffPassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdatePasswordRequest"
+      responses:
+        "204":
+          description: Password updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/users:
+    get:
+      tags: [Staff Users & Billing]
+      summary: List users (admin or manager)
+      operationId: staffListUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Users list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserSafe"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/users/{id}:
+    get:
+      tags: [Staff Users & Billing]
+      summary: Get user by ID (admin or manager)
+      operationId: staffGetUserByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSafe"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/users/{id}/account:
+    get:
+      tags: [Staff Users & Billing]
+      summary: Get user account balance by user ID (admin or manager)
+      operationId: staffGetUserAccount
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Account balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountBalanceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/users/{id}/top-ups:
+    get:
+      tags: [Staff Users & Billing]
+      summary: List top-ups for a user (admin or manager)
+      operationId: staffListUserTopUps
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Top-ups list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TopUp"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/users/{id}/sessions:
+    get:
+      tags: [Staff Users & Billing]
+      summary: List user sessions or fetch a single session by query id (admin or manager)
+      operationId: staffListUserSessions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: User UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: id
+          in: query
+          required: false
+          description: Session UUID. Cannot be combined with limit or offset.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Single session when query id is provided, otherwise list of sessions
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/SessionList"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/SessionList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/accounts:
+    get:
+      tags: [Staff Users & Billing]
+      summary: List all accounts (admin or manager)
+      operationId: staffListAccounts
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Accounts list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/accounts/{id}/top-ups:
+    get:
+      tags: [Staff Users & Billing]
+      summary: List top-ups by account ID (admin or manager)
+      operationId: staffListAccountTopUps
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Top-ups list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TopUp"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/top-ups/{id}:
+    get:
+      tags: [Staff Users & Billing]
+      summary: Get top-up by ID (admin or manager)
+      operationId: staffGetTopUpByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Top-up details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TopUp"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff:
+    post:
+      tags: [Staff]
+      summary: Create a pending staff member and activation link (admin only)
+      operationId: createStaff
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffCreateRequest"
+      responses:
+        "200":
+          description: Activation link details for the new staff member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivationLinkCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    get:
+      tags: [Staff]
+      summary: List staff members (admin only)
+      operationId: listStaff
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: status
+          in: query
+          required: false
+          description: Filter by staff status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [pending, activated, blocked]
+      responses:
+        "200":
+          description: Staff list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StaffSafe"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/{unq}:
+    get:
+      tags: [Staff]
+      summary: Get staff member by UUID or login (admin only)
+      operationId: getStaffByUnq
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: unq
+          in: path
+          required: true
+          description: Staff UUID or lowercase alphanumeric login (3..50 chars).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Staff profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffSafe"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/{id}/block:
+    post:
+      tags: [Staff]
+      summary: Block an activated staff member (admin only)
+      operationId: blockStaff
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Staff member blocked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/{id}/unblock:
+    post:
+      tags: [Staff]
+      summary: Unblock a blocked staff member (admin only)
+      operationId: unblockStaff
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Staff member unblocked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/activation-links/activate/{id}:
+    post:
+      tags: [Activation Links]
+      summary: Activate a staff account using an activation link
+      operationId: activateLink
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Activation link UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: secret
+          in: query
+          required: true
+          description: Activation link secret.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivateLinkRequest"
+      responses:
+        "200":
+          description: Access and refresh tokens for the activated staff member
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/activation-links/{staff_id}:
+    get:
+      tags: [Activation Links]
+      summary: List activation links for a staff member or fetch one by id (admin only)
+      operationId: getStaffActivationLinks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: staff_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: id
+          in: query
+          required: false
+          description: Activation link UUID. Cannot be combined with limit, offset, or status.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: status
+          in: query
+          required: false
+          description: Filter by link status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [pending, activated, revoked]
+      responses:
+        "200":
+          description: Single activation link when id is provided, otherwise list of links
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ActivationLink"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/ActivationLink"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Activation Links]
+      summary: Create a new activation link for a pending staff member (admin only)
+      operationId: createActivationLink
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: staff_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Created activation link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivationLinkCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/activation-links/{staff_id}/{id}:
+    delete:
+      tags: [Activation Links]
+      summary: Revoke a pending activation link (admin only)
+      operationId: revokeStaffActivationLink
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: staff_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Activation link revoked
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/activities:
+    get:
+      tags: [Staff Activities]
+      summary: List staff audit activity entries (admin only)
+      operationId: listStaffActivities
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: staff_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: entity_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [hotel, hotel_contact, hotel_room_class, hotel_room]
+        - name: entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          required: false
+          description: Filter by action type (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [create, update, delete, status_change]
+      responses:
+        "200":
+          description: Activity entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StaffActivity"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/activities/{id}:
+    get:
+      tags: [Staff Activities]
+      summary: Get staff audit activity entry by ID (admin only)
+      operationId: getStaffActivityByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Activity entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffActivity"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/refunds:
+    get:
+      tags: [Staff Refunds]
+      summary: List refunds or fetch a single refund by booking_id (admin or manager)
+      operationId: listStaffRefunds
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: booking_id
+          in: query
+          required: false
+          description: Booking UUID. Cannot be combined with user_id, account_id, limit, or offset.
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: query
+          required: false
+          description: User UUID. Cannot be combined with account_id.
+          schema:
+            type: string
+            format: uuid
+        - name: account_id
+          in: query
+          required: false
+          description: Account UUID. Cannot be combined with user_id.
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Single refund when booking_id is provided, otherwise list of refunds
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Refund"
+                  - type: array
+                    items:
+                      $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/refunds/{id}:
+    get:
+      tags: [Staff Refunds]
+      summary: Get refund by ID (admin or manager)
+      operationId: getStaffRefundByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Refund details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/refunds/users/{id}:
+    get:
+      tags: [Staff Refunds]
+      summary: List refunds by user ID (admin or manager)
+      operationId: listStaffUserRefunds
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Refunds list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/staff/refunds/accounts/{id}:
+    get:
+      tags: [Staff Refunds]
+      summary: List refunds by account ID (admin or manager)
+      operationId: listStaffAccountRefunds
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+      responses:
+        "200":
+          description: Refunds list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Refund"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels:
+    get:
+      tags: [Hotels]
+      summary: List hotels (optional auth; staff sees all statuses and created_by)
+      operationId: listHotels
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Filter by hotel status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [active, unavailable, archived]
+      responses:
+        "200":
+          description: Hotels list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Hotel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Hotels]
+      summary: Create a hotel (admin or manager)
+      operationId: createHotel
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelCreateRequest"
+      responses:
+        "200":
+          description: Created hotel ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}:
+    get:
+      tags: [Hotels]
+      summary: Get hotel by ID (optional auth; staff sees non-active hotels)
+      operationId: getHotelByID
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Hotel details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Hotel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      tags: [Hotels]
+      summary: Partially update hotel details (admin or manager)
+      operationId: updateHotel
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelUpdateRequest"
+      responses:
+        "204":
+          description: Hotel updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/status:
+    patch:
+      tags: [Hotels]
+      summary: Set hotel status (admin or manager)
+      operationId: setHotelStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelStatusRequest"
+      responses:
+        "204":
+          description: Status updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/contacts:
+    get:
+      tags: [Hotels]
+      summary: List hotel contacts (optional auth)
+      operationId: listHotelContacts
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Contacts list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HotelContact"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Hotels]
+      summary: Add a contact to a hotel (admin or manager)
+      operationId: createHotelContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelContactCreateRequest"
+      responses:
+        "200":
+          description: Created contact ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/contacts/{id}:
+    delete:
+      tags: [Hotels]
+      summary: Delete a hotel contact (admin or manager)
+      operationId: deleteHotelContact
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Contact deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/room-classes:
+    get:
+      tags: [Hotels]
+      summary: List room classes for a hotel (optional auth)
+      operationId: listRoomClasses
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Room classes list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HotelRoomClass"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Hotels]
+      summary: Create a room class in a hotel (admin or manager)
+      operationId: createRoomClass
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomClassCreateRequest"
+      responses:
+        "200":
+          description: Created room class ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/room-classes/{id}:
+    delete:
+      tags: [Hotels]
+      summary: Delete a room class from a hotel (admin or manager)
+      operationId: deleteRoomClass
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Room class deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/rooms:
+    get:
+      tags: [Hotel Rooms]
+      summary: List rooms in a hotel (optional auth; staff sees all statuses)
+      operationId: listHotelRooms
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: class_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: min_persons
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: min_price
+          in: query
+          required: false
+          schema:
+            type: number
+            exclusiveMinimum: 0
+        - name: max_price
+          in: query
+          required: false
+          schema:
+            type: number
+            exclusiveMinimum: 0
+        - name: status
+          in: query
+          required: false
+          description: Filter by room status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [active, unavailable, archived]
+      responses:
+        "200":
+          description: Rooms list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HotelRoom"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    post:
+      tags: [Hotel Rooms]
+      summary: Create a room in a hotel (admin or manager)
+      operationId: createRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelRoomCreateRequest"
+      responses:
+        "200":
+          description: Created room ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/rooms/{room_id}:
+    get:
+      tags: [Hotel Rooms]
+      summary: Get room by ID (optional auth; staff sees non-active rooms)
+      operationId: getRoomByID
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: room_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Room details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HotelRoom"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    put:
+      tags: [Hotel Rooms]
+      summary: Partially update a hotel room (admin or manager)
+      operationId: updateRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: room_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelRoomUpdateRequest"
+      responses:
+        "204":
+          description: Room updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/hotels/{hotel_id}/rooms/{room_id}/status:
+    patch:
+      tags: [Hotel Rooms]
+      summary: Set room status (admin or manager)
+      operationId: setRoomStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: room_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomStatusRequest"
+      responses:
+        "204":
+          description: Room status updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/bookings/me:
+    get:
+      tags: [Bookings]
+      summary: List current user bookings
+      operationId: listUserBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: kind
+          in: query
+          required: false
+          description: Filter by booking kind (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [hotel]
+        - name: status
+          in: query
+          required: false
+          description: Filter by booking status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [confirmed, cancelled, completed]
+      responses:
+        "200":
+          description: User bookings list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/bookings/me/hotels/{id}:
+    get:
+      tags: [Bookings]
+      summary: Get current user hotel booking by ID
+      operationId: getUserHotelBookingByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Hotel booking details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HotelBooking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/bookings/me/hotels/{id}/cancel:
+    post:
+      tags: [Bookings]
+      summary: Cancel current user hotel booking and issue refund
+      operationId: cancelHotelBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Booking cancelled
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/bookings/hotels:
+    post:
+      tags: [Bookings]
+      summary: Create a hotel room booking for the current user
+      operationId: createHotelBooking
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HotelBookingCreateRequest"
+      responses:
+        "200":
+          description: Created booking ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+    get:
+      tags: [Bookings]
+      summary: List hotel bookings by hotel_id or room_id (admin or manager)
+      operationId: listHotelBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: hotel_id
+          in: query
+          required: false
+          description: Hotel UUID (exactly one of hotel_id or room_id is required).
+          schema:
+            type: string
+            format: uuid
+        - name: room_id
+          in: query
+          required: false
+          description: Room UUID (exactly one of hotel_id or room_id is required).
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: status
+          in: query
+          required: false
+          description: Filter by booking status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [confirmed, cancelled, completed]
+      responses:
+        "200":
+          description: Hotel bookings list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HotelBooking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/bookings:
+    get:
+      tags: [Bookings]
+      summary: List all bookings (admin or manager)
+      operationId: listBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/OffsetParam"
+        - name: kind
+          in: query
+          required: false
+          description: Filter by booking kind (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [hotel]
+        - name: status
+          in: query
+          required: false
+          description: Filter by booking status (repeatable).
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [confirmed, cancelled, completed]
+      responses:
+        "200":
+          description: Bookings list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v1/bookings/hotels/{id}:
+    get:
+      tags: [Bookings]
+      summary: Get hotel booking by ID (admin or manager)
+      operationId: getHotelBookingByID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Hotel booking details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HotelBooking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"

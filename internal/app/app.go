@@ -18,6 +18,7 @@ import (
 	"github.com/z-pr/bron/internal/config"
 	"github.com/z-pr/bron/internal/handler"
 	"github.com/z-pr/bron/internal/logger"
+	"github.com/z-pr/bron/internal/openapi"
 	"github.com/z-pr/bron/internal/repository"
 	"github.com/z-pr/bron/internal/router"
 	"github.com/z-pr/bron/internal/server"
@@ -135,6 +136,8 @@ func Run() error {
 	hrs := service.NewHotelRoomService(&hr, &act)
 	bs := service.NewBookingService(&br)
 	rs := service.NewRefundService(&rr)
+
+	openapi.Mount(r)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		handler.MountUsers(r, &as, &us, &rs, cfg.AccessSecret, &jtiStore)
