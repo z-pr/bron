@@ -8,9 +8,11 @@ import (
 const (
 	bookingCompleteInterval = 15 * time.Minute
 	sessionCleanupInterval  = time.Hour
+	linkCleanupInterval     = 30 * time.Minute
 	linkExpireInterval      = 15 * time.Minute
 	userPurgeInterval       = time.Hour
 	sessionRetention        = 10 * 24 * time.Hour
+	linkRetention           = 5 * 24 * time.Hour
 )
 
 func CompleteExpiredHotelBookings(
@@ -48,6 +50,22 @@ func RevokeExpiredActivationLinks(
 		"revoke_expired_activation_links",
 		linkExpireInterval,
 		run,
+	)
+}
+
+func DeleteRevokedActivationLinks(run JobRunFuncDur) Job {
+	if run == nil {
+		panic(fnIsNil)
+	}
+
+	fn := func(ctx context.Context) (int64, error) {
+		return run(ctx, linkRetention)
+	}
+
+	return jobProducer(
+		"delete_revoked_activation_links",
+		linkCleanupInterval,
+		fn,
 	)
 }
 

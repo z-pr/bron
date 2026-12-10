@@ -176,6 +176,7 @@ func Run() error {
 		worker.DeleteExpiredSessions(ur.DeleteExpiredSessions),
 		worker.RevokeExpiredActivationLinks(alr.RevokeExpiredActivationLinks),
 		worker.PurgeExpiredUsers(ur.PurgeExpiredUsers),
+		worker.DeleteRevokedActivationLinks(alr.DeleteRevokedActivationLinks),
 	).Start(workerCtx)
 
 	var pprofServer *server.Server
