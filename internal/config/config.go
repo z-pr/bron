@@ -14,6 +14,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/joho/godotenv"
+
+	"github.com/z-pr/bron/pkg/xtime"
 )
 
 const (
@@ -100,11 +102,11 @@ type serverToml struct {
 }
 
 type authToml struct {
-	AccessSecretEnv  string        `toml:"access_secret_env"`
-	RefreshSecretEnv string        `toml:"refresh_secret_env"`
-	LinkSecretEnv    string        `toml:"link_secret_env"`
-	AccessTTL        time.Duration `toml:"access_ttl"`
-	RefreshTTL       time.Duration `toml:"refresh_ttl"`
+	AccessSecretEnv  string         `toml:"access_secret_env"`
+	RefreshSecretEnv string         `toml:"refresh_secret_env"`
+	LinkSecretEnv    string         `toml:"link_secret_env"`
+	AccessTTL        xtime.Duration `toml:"access_ttl"`
+	RefreshTTL       xtime.Duration `toml:"refresh_ttl"`
 }
 
 type adminToml struct {
@@ -260,14 +262,14 @@ func Load() (Config, error) {
 			"auth.access_ttl property should be bigger than 0",
 		)
 	}
-	c.Auth.AccessTTL = tc.Auth.AccessTTL
+	c.Auth.AccessTTL = tc.Auth.AccessTTL.Std()
 
 	if tc.Auth.RefreshTTL <= 0 {
 		return Config{}, fmt.Errorf(
 			"auth.refresh_ttl property should be bigger than 0",
 		)
 	}
-	c.Auth.RefreshTTL = tc.Auth.RefreshTTL
+	c.Auth.RefreshTTL = tc.Auth.RefreshTTL.Std()
 
 	if err := validateRateLimits(tc.RateLimits); err != nil {
 		return Config{}, err
