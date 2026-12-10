@@ -148,7 +148,7 @@ func (r *ActivationLinkRepository) GetStaffActivationLinks(
 	const query = "SELECT " + activationLinkColumns + `
 		FROM activation_links
 		WHERE staff_id = $1 AND status = ANY($2::text[])
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		OFFSET $3 LIMIT $4`
 
 	links := make([]domain.ActivationLink, 0, limit)
