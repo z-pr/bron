@@ -108,6 +108,7 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tr, err := s.ActivateLink(
 			ctx,
 			clientIP(r),
@@ -156,6 +157,7 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 
 			ctx, cancel := callContext(r)
 			defer cancel()
+
 			link, err := s.GetStaffActivationLink(ctx, id, staffID)
 			if err != nil {
 				writeError(w, r, err)
@@ -176,6 +178,7 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		links, err := s.GetStaffActivationLinks(
 			ctx,
 			staffID,
@@ -230,6 +233,7 @@ func createActivationLink(s ActivationLinkService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		created, err := s.CreateActivationLink(ctx, staffID)
 		if err != nil {
 			writeError(w, r, err)
@@ -261,6 +265,7 @@ func revokeStaffActivationLink(s ActivationLinkService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.RevokeActivationLink(ctx, id, staffID); err != nil {
 			writeError(w, r, err)
 			return

@@ -101,7 +101,6 @@ func (r *UserRepository) UpdateUserPurge(
 	id uuid.UUID,
 	u domain.UserUpdate,
 ) error {
-
 	const query = `UPDATE users SET
 		first_name = COALESCE($2, first_name),
 		phone_number = COALESCE($3, phone_number),
@@ -156,7 +155,6 @@ func (r *UserRepository) DeleteUserPurge(
 	ctx context.Context,
 	id uuid.UUID,
 ) error {
-
 	const query = "UPDATE users SET purge_at = $2 WHERE id = $1 AND purge_at IS NULL"
 
 	ct, err := r.p.Exec(ctx, query, id, time.Now().Add(purgeDelay))
