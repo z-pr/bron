@@ -38,7 +38,7 @@ func New(rateLimitPerMinute int) *chi.Mux {
 	r.Use(middleware.ClientIPFromXFF(trustedProxyCIDRs...))
 
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: []string{"http://*", "https://*"},
+		AllowedOrigins: []string{"http://localhost", "https://localhost"},
 		AllowedMethods: []string{
 			"GET",
 			"POST",
