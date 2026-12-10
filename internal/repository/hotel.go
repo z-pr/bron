@@ -152,7 +152,14 @@ func (r *HotelRepository) GetHotelsForStaff(
 	offset, limit uint64,
 	f domain.HotelFilter,
 ) ([]domain.Hotel, error) {
-	return r.getHotels(ctx, hotelStaffColumns, offset, limit, f, scanHotelForStaff)
+	return r.getHotels(
+		ctx,
+		hotelStaffColumns,
+		offset,
+		limit,
+		f,
+		scanHotelForStaff,
+	)
 }
 
 func (r *HotelRepository) getHotels(
@@ -247,14 +254,24 @@ func (r *HotelRepository) GetHotelContacts(
 	ctx context.Context,
 	hotelID uuid.UUID,
 ) ([]domain.HotelContact, error) {
-	return r.getHotelContacts(ctx, "id, hotel_id, kind, value, created_at", hotelID, false)
+	return r.getHotelContacts(
+		ctx,
+		"id, hotel_id, kind, value, created_at",
+		hotelID,
+		false,
+	)
 }
 
 func (r *HotelRepository) GetHotelContactsForStaff(
 	ctx context.Context,
 	hotelID uuid.UUID,
 ) ([]domain.HotelContact, error) {
-	return r.getHotelContacts(ctx, "id, hotel_id, kind, value, created_at, created_by", hotelID, true)
+	return r.getHotelContacts(
+		ctx,
+		"id, hotel_id, kind, value, created_at, created_by",
+		hotelID,
+		true,
+	)
 }
 
 func (r *HotelRepository) getHotelContacts(
@@ -339,7 +356,8 @@ func (r *HotelRepository) CreateRoomClass(
 		RETURNING id`
 
 	var id uuid.UUID
-	if err := r.p.QueryRow(ctx, query, hotelID, name, createdBy).Scan(&id); err != nil {
+	if err := r.p.QueryRow(ctx, query, hotelID, name, createdBy).
+		Scan(&id); err != nil {
 		return uuid.Nil(), err
 	}
 
@@ -350,14 +368,24 @@ func (r *HotelRepository) GetRoomClasses(
 	ctx context.Context,
 	hotelID uuid.UUID,
 ) ([]domain.HotelRoomClass, error) {
-	return r.getRoomClasses(ctx, "id, hotel_id, name, created_at", hotelID, false)
+	return r.getRoomClasses(
+		ctx,
+		"id, hotel_id, name, created_at",
+		hotelID,
+		false,
+	)
 }
 
 func (r *HotelRepository) GetRoomClassesForStaff(
 	ctx context.Context,
 	hotelID uuid.UUID,
 ) ([]domain.HotelRoomClass, error) {
-	return r.getRoomClasses(ctx, "id, hotel_id, name, created_at, created_by", hotelID, true)
+	return r.getRoomClasses(
+		ctx,
+		"id, hotel_id, name, created_at, created_by",
+		hotelID,
+		true,
+	)
 }
 
 func (r *HotelRepository) getRoomClasses(

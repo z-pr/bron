@@ -213,7 +213,9 @@ func Run() error {
 				slog.Error("pprof shutdown failed", "err", err)
 			}
 		}
+
 		waitWorkers()
+
 		if shutdownErr != nil {
 			if !errors.Is(err, http.ErrServerClosed) {
 				return fmt.Errorf("shutdown: %w", shutdownErr)
@@ -224,16 +226,20 @@ func Run() error {
 
 	case err := <-errCh:
 		cancelWorkers()
+
 		if pprofServer != nil {
 			pprofCtx, cancelPprof := context.WithTimeout(
 				context.Background(),
 				5*time.Second,
 			)
+
 			if serr := pprofServer.Shutdown(pprofCtx); serr != nil {
 				slog.Error("pprof shutdown failed", "err", serr)
 			}
+
 			cancelPprof()
 		}
+
 		waitWorkers()
 		return fmt.Errorf("serve: %w", err)
 	}

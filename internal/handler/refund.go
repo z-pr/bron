@@ -82,6 +82,7 @@ func listMeRefunds(s RefundService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		refunds, err := s.GetRefundsByUserID(ctx, uID, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -112,6 +113,7 @@ func getMeRefundByID(s RefundService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		rf, err := s.GetUserRefund(ctx, id, uID)
 		if err != nil {
 			writeError(w, r, err)
@@ -154,6 +156,7 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 
 			ctx, cancel := callContext(r)
 			defer cancel()
+
 			rf, err := s.GetRefundByBookingID(ctx, bookingID)
 			if err != nil {
 				writeError(w, r, err)
@@ -181,8 +184,11 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 		if rawUserID != "" {
 			id, err := parseID(rawUserID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("user_id", codeInvalidUUID,
-					"user_id должен быть UUID"))
+				fields = append(
+					fields,
+					*fieldInvalid("user_id", codeInvalidUUID,
+						"user_id должен быть UUID"),
+				)
 			} else {
 				userID = id
 			}
@@ -226,6 +232,7 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 		default:
 			refunds, err = s.GetRefunds(ctx, offset, limit)
 		}
+
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -249,6 +256,7 @@ func getStaffRefundByID(s RefundService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		rf, err := s.GetRefund(ctx, id)
 		if err != nil {
 			writeError(w, r, err)
@@ -275,6 +283,7 @@ func listStaffUserRefunds(s RefundService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		refunds, err := s.GetRefundsByUserID(ctx, id, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -305,6 +314,7 @@ func listStaffAccountRefunds(s RefundService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		refunds, err := s.GetRefundsByAccountID(ctx, id, offset, limit)
 		if err != nil {
 			writeError(w, r, err)

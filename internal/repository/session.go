@@ -68,7 +68,6 @@ func (r *UserRepository) revoke(
 	}
 
 	if ct.RowsAffected() == 0 {
-
 		return ErrSessionNotFound
 	}
 
@@ -86,9 +85,9 @@ func (r *UserRepository) RefreshSession(
 		)
 		SELECT r.principal_id,
 			CASE WHEN p.kind = 'user' THEN 'user' ELSE s.role END
-		FROM rotated r
-		JOIN principals p ON p.id = r.principal_id
-		LEFT JOIN staff s ON s.id = r.principal_id`
+		FROM rotated AS r
+		JOIN principals AS p ON p.id = r.principal_id
+		LEFT JOIN staff AS s ON s.id = r.principal_id`
 
 	var (
 		id   uuid.UUID

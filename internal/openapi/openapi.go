@@ -1,3 +1,4 @@
+// Package openapi
 package openapi
 
 import (

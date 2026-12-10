@@ -35,10 +35,11 @@ func (c *HotelCache) GetHotel(
 	id uuid.UUID,
 ) (domain.Hotel, bool, error) {
 	b, err := c.r.Get(ctx, hotelKeyPrefix+id.String()).Bytes()
-	if errors.Is(err, redis.Nil) {
-		return domain.Hotel{}, false, nil
-	}
 	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return domain.Hotel{}, false, nil
+		}
+
 		return domain.Hotel{}, false, err
 	}
 
@@ -74,6 +75,7 @@ func (c *HotelCache) GetHotels(
 		if errors.Is(err, redis.Nil) {
 			return nil, false, nil
 		}
+
 		return nil, false, err
 	}
 
@@ -107,8 +109,10 @@ func (c *HotelCache) SetHotels(
 
 func (c *HotelCache) InvalidateHotel(ctx context.Context, id uuid.UUID) error {
 	pipe := c.r.Pipeline()
+
 	pipe.Del(ctx, hotelKeyPrefix+id.String())
 	pipe.Incr(ctx, hotelsVersionKey)
+
 	_, err := pipe.Exec(ctx)
 	return err
 }
