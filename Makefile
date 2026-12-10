@@ -12,7 +12,7 @@ PPROF_UI        ?= 127.0.0.1:8081
 PPROF_SECONDS   ?= 30
 
 # Sources the linter and the formatter look at.
-GO_DIRS := ./cmd/... ./internal/...
+GO_DIRS := ./cmd/... ./internal/... ./pkg/...
 
 .DEFAULT_GOAL := help
 .PHONY: help build clean tools fmt fmt-check vet lint \
@@ -27,13 +27,13 @@ help: ## Show this list
 # --- static checks -----------------------------------------------------------
 
 fmt-check: ## Fail if any Go file is not gofmt-clean
-	@unformatted=$$(gofmt -l cmd internal); \
+	@unformatted=$$(gofmt -l cmd internal pkg); \
 	if [ -n "$$unformatted" ]; then \
 		echo "not gofmt-clean:"; echo "$$unformatted"; exit 1; \
 	fi
 
 fmt: ## Rewrite Go files with gofmt
-	gofmt -w cmd internal
+	gofmt -w cmd internal pkg
 
 vet: ## go vet over every package
 	$(GO) vet $(GO_DIRS)
