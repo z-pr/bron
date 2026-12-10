@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
@@ -63,5 +64,50 @@ func (s *StaffActivityService) GetActivities(
 	offset, limit uint64,
 	f domain.StaffActivityFilter,
 ) ([]domain.StaffActivity, error) {
+	var fields []FieldError
+
+	offset, limit, fe := normalizePage(offset, limit)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	if f.EntityType.Valid {
+		et := domain.StaffActivityEntityType(strings.TrimSpace(string(f.EntityType.Val)))
+		switch et {
+		case domain.EntityHotel,
+			domain.EntityHotelContact,
+			domain.EntityHotelRoomClass,
+			domain.EntityHotelRoom:
+			f.EntityType = domain.Some(et)
+		default:
+			fields = append(fields, FieldError{Field: "entity_type", Code: CodeInvalidValue})
+		}
+	}
+
+	if len(f.Actions) > 0 {
+		normalized := make([]domain.StaffActivityAction, 0, len(f.Actions))
+		for _, raw := range f.Actions {
+			a := domain.StaffActivityAction(strings.TrimSpace(string(raw)))
+			switch a {
+			case domain.ActivityCreate,
+				domain.ActivityUpdate,
+				domain.ActivityDelete,
+				domain.ActivityStatusChange:
+				normalized = append(normalized, a)
+			default:
+				fields = append(fields, FieldError{Field: "action", Code: CodeInvalidValue})
+				normalized = nil
+			}
+			if normalized == nil {
+				break
+			}
+		}
+		f.Actions = normalized
+	}
+
+	if len(fields) > 0 {
+		return nil, invalidFields(fields...)
+	}
+
 	return s.r.GetActivities(ctx, offset, limit, f)
 }

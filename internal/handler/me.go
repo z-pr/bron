@@ -111,6 +111,7 @@ func getMe(s MeService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		user, err := s.GetUserByIDPurge(ctx, uID)
 		if err != nil {
 			writeError(w, r, err)
@@ -134,50 +135,9 @@ func updateMe(s MeService) http.HandlerFunc {
 			return
 		}
 
-		if !uu.Email.Valid && !uu.Phone.Valid && !uu.Name.Valid {
-			writeError(w, r, invalidFields(FieldError{
-				"body", codeEmptyUpdate,
-				"Укажите хотя бы одно поле: name, email или phone_number",
-			}))
-			return
-		}
-
-		var fields []FieldError
-
-		if uu.Email.Valid {
-			if email, fe := validEmail("email", uu.Email.Val); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				uu.Email = domain.Some(email)
-			}
-		}
-
-		if uu.Phone.Valid {
-			if phone, fe := validPhone(
-				"phone_number",
-				uu.Phone.Val,
-			); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				uu.Phone = domain.Some(phone)
-			}
-		}
-
-		if uu.Name.Valid {
-			if name, fe := validName(uu.Name.Val); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				uu.Name = domain.Some(name)
-			}
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.UpdateUserPurge(ctx, uID, uu); err != nil {
 			writeError(w, r, err)
 			return
@@ -197,6 +157,7 @@ func deleteMe(s MeService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.DeleteUserPurge(ctx, uID); err != nil {
 			writeError(w, r, err)
 			return
@@ -219,13 +180,9 @@ func updatePassword(s MeService) http.HandlerFunc {
 			return
 		}
 
-		if fe := validPassword("new_password", up.NewPassword); fe != nil {
-			writeError(w, r, invalidFields(*fe))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.UpdatePassword(ctx, uID, up.NewPassword); err != nil {
 			writeError(w, r, err)
 			return
@@ -265,6 +222,7 @@ func getSessions(s MeService) http.HandlerFunc {
 
 			ctx, cancel := callContext(r)
 			defer cancel()
+
 			ses, err := s.GetSession(ctx, id, uID)
 			if err != nil {
 				writeError(w, r, err)
@@ -283,6 +241,7 @@ func getSessions(s MeService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		sess, err := s.GetUserSessionsPurge(ctx, uID, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -307,6 +266,7 @@ func getMeAccount(s MeService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		acc, err := s.GetUserAccount(ctx, uID)
 		if err != nil {
 			writeError(w, r, err)
@@ -330,20 +290,14 @@ func topUpMe(s MeService) http.HandlerFunc {
 			return
 		}
 
-		switch {
-		case req.Amount <= 0:
-			writeError(w, r, invalidFields(*fieldInvalid("amount", codeTooSmall,
-				"Сумма пополнения должна быть больше нуля")))
-			return
-		case req.Amount > maxTopUpAmount:
-			writeError(w, r, invalidFields(*fieldInvalid("amount", codeTooLarge,
-				"Максимальная сумма одного пополнения — 500")))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.TopUpAccountBalanceByUserID(ctx, uID, req.Amount); err != nil {
+
+		if err := s.TopUpAccountBalanceByUserID(
+			ctx,
+			uID,
+			req.Amount,
+		); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -368,6 +322,7 @@ func listMeTopUps(s MeService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tps, err := s.GetTopUpsByUserID(ctx, uID, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -398,6 +353,7 @@ func getMeTopUpByID(s MeService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tp, err := s.GetUserTopUp(ctx, id, uID)
 		if err != nil {
 			writeError(w, r, err)

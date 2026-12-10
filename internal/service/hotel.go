@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
@@ -11,12 +12,14 @@ import (
 type HotelCache interface {
 	GetHotel(context.Context, uuid.UUID) (domain.Hotel, bool, error)
 	SetHotel(context.Context, domain.Hotel) error
+
 	GetHotels(
 		context.Context,
 		uint64,
 		uint64,
 		domain.HotelFilter,
 	) ([]domain.Hotel, bool, error)
+
 	SetHotels(
 		context.Context,
 		uint64,
@@ -24,6 +27,7 @@ type HotelCache interface {
 		domain.HotelFilter,
 		[]domain.Hotel,
 	) error
+
 	InvalidateHotel(context.Context, uuid.UUID) error
 	InvalidateHotelsList(context.Context) error
 }
@@ -41,12 +45,14 @@ type HotelRepository interface {
 		uint64,
 		domain.HotelFilter,
 	) ([]domain.Hotel, error)
+
 	GetHotelsForStaff(
 		context.Context,
 		uint64,
 		uint64,
 		domain.HotelFilter,
 	) ([]domain.Hotel, error)
+
 	SetHotelStatus(context.Context, uuid.UUID, domain.HotelStatus) error
 
 	CreateHotelContact(
@@ -55,6 +61,7 @@ type HotelRepository interface {
 	) (uuid.UUID, error)
 
 	GetHotelContacts(context.Context, uuid.UUID) ([]domain.HotelContact, error)
+
 	GetHotelContactsForStaff(
 		context.Context,
 		uuid.UUID,
@@ -68,11 +75,14 @@ type HotelRepository interface {
 		uuid.UUID,
 		string,
 	) (uuid.UUID, error)
+
 	GetRoomClasses(context.Context, uuid.UUID) ([]domain.HotelRoomClass, error)
+
 	GetRoomClassesForStaff(
 		context.Context,
 		uuid.UUID,
 	) ([]domain.HotelRoomClass, error)
+
 	DeleteRoomClass(context.Context, uuid.UUID, uuid.UUID) error
 }
 
@@ -95,6 +105,36 @@ func (s *HotelService) CreateHotel(
 	actorID uuid.UUID,
 	c domain.HotelCreate,
 ) (uuid.UUID, error) {
+	var fields []FieldError
+
+	name, fe := validTextField("name", c.Name, hotelNameMax)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	country, fe := validTextField("country", c.Country, hotelCountryMax)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	city, fe := validTextField("city", c.City, hotelCityMax)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	address, fe := validTextField("address", c.Address, hotelAddressMax)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	if len(fields) > 0 {
+		return uuid.Nil(), invalidFields(fields...)
+	}
+
+	c.Name = name
+	c.Country = country
+	c.City = city
+	c.Address = address
 	c.CreatedBy = actorID
 
 	id, err := s.r.CreateHotel(ctx, c)
@@ -131,6 +171,52 @@ func (s *HotelService) UpdateHotel(
 	actorID, id uuid.UUID,
 	u domain.HotelUpdate,
 ) error {
+	if !u.Name.Valid && !u.Country.Valid && !u.City.Valid && !u.Address.Valid {
+		return invalidFields(FieldError{Field: "body", Code: CodeEmptyUpdate})
+	}
+
+	var fields []FieldError
+
+	if u.Name.Valid {
+		v, fe := validTextField("name", u.Name.Val, hotelNameMax)
+		if fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			u.Name = domain.Some(v)
+		}
+	}
+
+	if u.Country.Valid {
+		v, fe := validTextField("country", u.Country.Val, hotelCountryMax)
+		if fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			u.Country = domain.Some(v)
+		}
+	}
+
+	if u.City.Valid {
+		v, fe := validTextField("city", u.City.Val, hotelCityMax)
+		if fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			u.City = domain.Some(v)
+		}
+	}
+
+	if u.Address.Valid {
+		v, fe := validTextField("address", u.Address.Val, hotelAddressMax)
+		if fe != nil {
+			fields = append(fields, *fe)
+		} else {
+			u.Address = domain.Some(v)
+		}
+	}
+
+	if len(fields) > 0 {
+		return invalidFields(fields...)
+	}
+
 	if err := s.r.UpdateHotel(ctx, id, u); err != nil {
 		return err
 	}
@@ -157,7 +243,12 @@ func (s *HotelService) UpdateHotel(
 func (s *HotelService) GetHotelByID(
 	ctx context.Context,
 	id uuid.UUID,
+	forStaff bool,
 ) (domain.Hotel, error) {
+	if forStaff {
+		return s.r.GetHotelByIDForStaff(ctx, id)
+	}
+
 	if s.cache != nil {
 		h, ok, err := s.cache.GetHotel(ctx, id)
 		if err != nil {
@@ -181,18 +272,61 @@ func (s *HotelService) GetHotelByID(
 	return h, nil
 }
 
-func (s *HotelService) GetHotelByIDForStaff(
-	ctx context.Context,
-	id uuid.UUID,
-) (domain.Hotel, error) {
-	return s.r.GetHotelByIDForStaff(ctx, id)
-}
-
 func (s *HotelService) GetHotels(
 	ctx context.Context,
 	offset, limit uint64,
 	f domain.HotelFilter,
+	forStaff bool,
 ) ([]domain.Hotel, error) {
+	var fields []FieldError
+
+	offset, limit, fe := normalizePage(offset, limit)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	if len(f.Statuses) > 0 {
+		normalized := make([]domain.HotelStatus, 0, len(f.Statuses))
+		for _, raw := range f.Statuses {
+			st := domain.HotelStatus(strings.TrimSpace(string(raw)))
+			switch st {
+			case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
+				normalized = append(normalized, st)
+			default:
+				fields = append(fields, FieldError{Field: "status", Code: CodeInvalidValue})
+				normalized = nil
+			}
+			if normalized == nil {
+				break
+			}
+		}
+		f.Statuses = normalized
+	}
+
+	if len(fields) > 0 {
+		return nil, invalidFields(fields...)
+	}
+
+	if f.Country.Valid {
+		if trimmed := strings.TrimSpace(f.Country.Val); trimmed != "" {
+			f.Country = domain.Some(trimmed)
+		} else {
+			f.Country = domain.None[string]()
+		}
+	}
+
+	if f.City.Valid {
+		if trimmed := strings.TrimSpace(f.City.Val); trimmed != "" {
+			f.City = domain.Some(trimmed)
+		} else {
+			f.City = domain.None[string]()
+		}
+	}
+
+	if forStaff {
+		return s.r.GetHotelsForStaff(ctx, offset, limit, f)
+	}
+
 	if s.cache != nil {
 		hotels, ok, err := s.cache.GetHotels(ctx, offset, limit, f)
 		if err != nil {
@@ -216,19 +350,17 @@ func (s *HotelService) GetHotels(
 	return hotels, nil
 }
 
-func (s *HotelService) GetHotelsForStaff(
-	ctx context.Context,
-	offset, limit uint64,
-	f domain.HotelFilter,
-) ([]domain.Hotel, error) {
-	return s.r.GetHotelsForStaff(ctx, offset, limit, f)
-}
-
 func (s *HotelService) SetHotelStatus(
 	ctx context.Context,
 	actorID, id uuid.UUID,
 	status domain.HotelStatus,
 ) error {
+	switch status {
+	case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
+	default:
+		return invalidFields(FieldError{Field: "status", Code: CodeInvalidValue})
+	}
+
 	if err := s.r.SetHotelStatus(ctx, id, status); err != nil {
 		return err
 	}
@@ -257,6 +389,42 @@ func (s *HotelService) CreateHotelContact(
 	actorID uuid.UUID,
 	c domain.HotelContactCreate,
 ) (uuid.UUID, error) {
+	var value string
+
+	switch c.Kind {
+	case domain.HotelContactPhone:
+		v, fe := validHotelPhone("value", c.Value)
+		if fe != nil {
+			return uuid.Nil(), invalidFields(*fe)
+		}
+		value = v
+	case domain.HotelContactEmail:
+		v, fe := validEmail("value", c.Value)
+		if fe != nil {
+			return uuid.Nil(), invalidFields(*fe)
+		}
+		value = v
+	case domain.HotelContactWebURL:
+		v, fe := validTextField("value", c.Value, webURLMax)
+		if fe != nil {
+			return uuid.Nil(), invalidFields(*fe)
+		}
+		if !strings.HasPrefix(v, "http://") &&
+			!strings.HasPrefix(v, "https://") {
+			return uuid.Nil(), invalidFields(FieldError{
+				Field: "value",
+				Code:  CodeInvalidFormat,
+			})
+		}
+		value = v
+	default:
+		return uuid.Nil(), invalidFields(FieldError{
+			Field: "kind",
+			Code:  CodeInvalidValue,
+		})
+	}
+
+	c.Value = value
 	c.CreatedBy = actorID
 
 	id, err := s.r.CreateHotelContact(ctx, c)
@@ -284,15 +452,12 @@ func (s *HotelService) CreateHotelContact(
 func (s *HotelService) GetHotelContacts(
 	ctx context.Context,
 	hotelID uuid.UUID,
+	forStaff bool,
 ) ([]domain.HotelContact, error) {
+	if forStaff {
+		return s.r.GetHotelContactsForStaff(ctx, hotelID)
+	}
 	return s.r.GetHotelContacts(ctx, hotelID)
-}
-
-func (s *HotelService) GetHotelContactsForStaff(
-	ctx context.Context,
-	hotelID uuid.UUID,
-) ([]domain.HotelContact, error) {
-	return s.r.GetHotelContactsForStaff(ctx, hotelID)
 }
 
 func (s *HotelService) DeleteHotelContact(
@@ -321,7 +486,12 @@ func (s *HotelService) CreateRoomClass(
 	actorID, hotelID uuid.UUID,
 	name string,
 ) (uuid.UUID, error) {
-	id, err := s.r.CreateRoomClass(ctx, hotelID, actorID, name)
+	normName, fe := validTextField("name", name, roomClassNameMax)
+	if fe != nil {
+		return uuid.Nil(), invalidFields(*fe)
+	}
+
+	id, err := s.r.CreateRoomClass(ctx, hotelID, actorID, normName)
 	if err != nil {
 		return uuid.Nil(), err
 	}
@@ -334,7 +504,7 @@ func (s *HotelService) CreateRoomClass(
 			EntityID:   id,
 			Details: domain.HotelRoomClassCreateDetails{
 				HotelID: hotelID,
-				Name:    name,
+				Name:    normName,
 			},
 		})
 	}
@@ -345,15 +515,12 @@ func (s *HotelService) CreateRoomClass(
 func (s *HotelService) GetRoomClasses(
 	ctx context.Context,
 	hotelID uuid.UUID,
+	forStaff bool,
 ) ([]domain.HotelRoomClass, error) {
+	if forStaff {
+		return s.r.GetRoomClassesForStaff(ctx, hotelID)
+	}
 	return s.r.GetRoomClasses(ctx, hotelID)
-}
-
-func (s *HotelService) GetRoomClassesForStaff(
-	ctx context.Context,
-	hotelID uuid.UUID,
-) ([]domain.HotelRoomClass, error) {
-	return s.r.GetRoomClassesForStaff(ctx, hotelID)
 }
 
 func (s *HotelService) DeleteRoomClass(

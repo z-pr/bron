@@ -146,8 +146,8 @@ func TestStaffAuthLoginErrorsDoNotCreateSession(t *testing.T) {
 			nil,
 		)
 
-		if _, err := s.StaffLogin(context.Background(), ip, "missing", "secretpass"); !errors.Is(err, repository.ErrStaffNotFound) {
-			t.Fatalf("got %v, want ErrStaffNotFound", err)
+		if _, err := s.StaffLogin(context.Background(), ip, "missing", "secretpass"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("got %v, want ErrInvalidCredentials", err)
 		}
 		if sessions.createCalls != 0 {
 			t.Error("session created for missing staff")

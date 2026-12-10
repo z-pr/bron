@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
-	"strings"
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
@@ -72,37 +71,14 @@ func RegisterActivationLinkHandler(
 
 func activateLink(s ActivationLinkService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var fields []FieldError
-
 		id, fe := parseURLUUID(r, "id", msgActivationLinkIDUUID)
 		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		secret := strings.TrimSpace(first(r.URL.Query(), "secret"))
-		if secret == "" {
-			fields = append(
-				fields,
-				*fieldRequired("secret", "Укажите секрет ссылки активации"),
-			)
+			writeError(w, r, invalidFields(*fe))
+			return
 		}
 
 		var req activateLinkRequest
 		if !decodeBody(w, r, &req) {
-			return
-		}
-
-		login, fe := validLogin(req.Login)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if fe := validPassword("password", req.Password); fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
 			return
 		}
 
@@ -113,8 +89,8 @@ func activateLink(s ActivationLinkService) http.HandlerFunc {
 			ctx,
 			clientIP(r),
 			id,
-			secret,
-			login,
+			first(r.URL.Query(), "secret"),
+			req.Login,
 			req.Password,
 		)
 		if err != nil {
@@ -169,11 +145,15 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 		}
 
 		offset, limit, fields := parsePage(q)
-		statuses, statusFields := parseActivationLinkStatuses(q)
-		fields = append(fields, statusFields...)
 		if len(fields) > 0 {
 			writeError(w, r, invalidFields(fields...))
 			return
+		}
+
+		rawStatuses := q["status"]
+		statuses := make([]domain.ActivationLinkStatus, 0, len(rawStatuses))
+		for _, st := range rawStatuses {
+			statuses = append(statuses, domain.ActivationLinkStatus(st))
 		}
 
 		ctx, cancel := callContext(r)
@@ -197,30 +177,6 @@ func getStaffActivationLinks(s ActivationLinkService) http.HandlerFunc {
 
 		writeJSON(w, r, links)
 	}
-}
-
-func parseActivationLinkStatuses(
-	q map[string][]string,
-) ([]domain.ActivationLinkStatus, []FieldError) {
-	raw := q["status"]
-	if len(raw) == 0 {
-		return domain.ActivationLinkAll, nil
-	}
-
-	statuses := make([]domain.ActivationLinkStatus, 0, len(raw))
-	for _, s := range raw {
-		switch st := domain.ActivationLinkStatus(strings.TrimSpace(s)); st {
-		case domain.ActivationLinkPending,
-			domain.ActivationLinkActivated,
-			domain.ActivationLinkRevoked:
-			statuses = append(statuses, st)
-		default:
-			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
-				"Допустимые статусы ссылки: pending, activated, revoked")}
-		}
-	}
-
-	return statuses, nil
 }
 
 func createActivationLink(s ActivationLinkService) http.HandlerFunc {

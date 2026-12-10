@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -55,7 +56,11 @@ func (r *StaffRepository) GetStaffByLogin(
 	login string,
 ) (domain.StaffSafe, error) {
 	return scanStaffSafe(
-		r.p.QueryRow(ctx, staffSelect+" WHERE login = $1 AND role <> 'admin'", login),
+		r.p.QueryRow(
+			ctx,
+			staffSelect+" WHERE login = $1 AND role <> 'admin'",
+			login,
+		),
 	)
 }
 
@@ -63,7 +68,9 @@ func (r *StaffRepository) GetStaffByID(
 	ctx context.Context,
 	id uuid.UUID,
 ) (domain.StaffSafe, error) {
-	return scanStaffSafe(r.p.QueryRow(ctx, staffSelect+" WHERE id = $1 AND role <> 'admin'", id))
+	return scanStaffSafe(
+		r.p.QueryRow(ctx, staffSelect+" WHERE id = $1 AND role <> 'admin'", id),
+	)
 }
 
 func (r *StaffRepository) CreateStaff(
@@ -76,6 +83,40 @@ func (r *StaffRepository) CreateStaff(
 		RETURNING id`
 
 	return r.create(tx.QueryRow(ctx, query, c.FirstName, c.LastName))
+}
+
+func (r *StaffRepository) CreateStaffWithActivationLink(
+	ctx context.Context,
+	c domain.StaffCreate,
+	secretHash string,
+	ttl time.Duration,
+) (uuid.UUID, error) {
+	tx, err := r.p.Begin(ctx)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+	defer tx.Rollback(ctx)
+
+	staffID, err := r.CreateStaff(ctx, tx, c)
+	if err != nil {
+		return uuid.Nil(), err
+	}
+
+	const insertLink = `INSERT INTO activation_links (staff_id, secret_hash, expires_at)
+		VALUES ($1, $2, now() + make_interval(secs => $3))
+		RETURNING id`
+
+	var linkID uuid.UUID
+	if err := tx.QueryRow(ctx, insertLink, staffID, secretHash, ttl.Seconds()).
+		Scan(&linkID); err != nil {
+		return uuid.Nil(), err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return uuid.Nil(), err
+	}
+
+	return linkID, nil
 }
 
 func (r *StaffRepository) CreateAdmin(

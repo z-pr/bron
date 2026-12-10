@@ -53,7 +53,6 @@ var (
 	ErrHotelRoomUnavailable  = errors.New("hotel room unavailable")
 	ErrGuestsExceedCapacity  = errors.New("guests exceed room capacity")
 	ErrInsufficientFunds     = errors.New("insufficient funds")
-	ErrRoomAlreadyBooked     = errors.New("room already booked")
 	ErrInvalidBookingDates   = errors.New("invalid booking dates")
 
 	ErrRefundNotFound = errors.New("refund not found")

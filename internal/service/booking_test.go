@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
@@ -116,10 +117,16 @@ func TestBookingServiceDelegationAndErrors(t *testing.T) {
 	svc := NewBookingService(repo)
 	ctx := context.Background()
 
+	now := time.Now().UTC()
+	checkIn := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
+	checkOut := checkIn.AddDate(0, 0, 2)
+
 	gotID, err := svc.CreateHotelBooking(ctx, domain.HotelBookingCreate{
-		UserID: userID,
-		RoomID: roomID,
-		Guests: 2,
+		UserID:   userID,
+		RoomID:   roomID,
+		CheckIn:  checkIn,
+		CheckOut: checkOut,
+		Guests:   2,
 	})
 	if err != nil || gotID != id || repo.gotCreate.UserID != userID {
 		t.Fatalf("CreateHotelBooking = (%s, %v)", gotID, err)
@@ -161,7 +168,13 @@ func TestBookingServiceDelegationAndErrors(t *testing.T) {
 	}
 	errSvc := NewBookingService(errRepo)
 
-	if _, err := errSvc.CreateHotelBooking(ctx, domain.HotelBookingCreate{}); !errors.Is(err, boom) {
+	if _, err := errSvc.CreateHotelBooking(ctx, domain.HotelBookingCreate{
+		UserID:   userID,
+		RoomID:   roomID,
+		CheckIn:  checkIn,
+		CheckOut: checkOut,
+		Guests:   1,
+	}); !errors.Is(err, boom) {
 		t.Errorf("CreateHotelBooking err = %v", err)
 	}
 	if err := errSvc.CancelHotelBooking(ctx, id, userID); !errors.Is(err, boom) {

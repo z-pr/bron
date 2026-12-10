@@ -11,6 +11,7 @@ import (
 
 	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/internal/repository"
 )
 
 type fakeAuth struct {
@@ -344,4 +345,31 @@ func TestRestoreSuccessAndErrors(t *testing.T) {
 			t.Fatalf("calls = %v", r.calls)
 		}
 	})
+}
+
+func TestAuthMasksNotFoundAsCredentialsOrRefreshError(t *testing.T) {
+	s := newAuth(&fakeAuth{
+		credErr:    repository.ErrUserNotFound,
+		deletedErr: repository.ErrUserNotFound,
+		refreshErr: repository.ErrSessionNotFound,
+	})
+
+	if _, err := s.Login(context.Background(), testIP, domain.UserLoginRequest{
+		Unq:      "missing@example.com",
+		Password: "rightpassword",
+	}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("Login err = %v, want ErrInvalidCredentials", err)
+	}
+
+	if err := s.Restore(context.Background(), domain.UserRestoreRequest{
+		Unq:         "missing@example.com",
+		Password:    "oldpass123",
+		NewPassword: "newpass456",
+	}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("Restore err = %v, want ErrInvalidCredentials", err)
+	}
+
+	if _, err := s.Refresh(context.Background(), "missing-token"); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("Refresh err = %v, want ErrInvalidRefreshToken", err)
+	}
 }

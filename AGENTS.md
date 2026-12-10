@@ -172,10 +172,12 @@ being rejected; refresh rotation with replay refusal; logout and a repeated logo
 
 ## Code conventions these tests assume
 
-- Input validation and normalisation live **only in `internal/handler`** (`request.go`). The
-  service receives already-shaped values and does not re-check them; the exception is `parseID`,
-  because turning a token subject string into an identifier is the service's own contract.
-- The password bounds are defined in `handler/request.go` (`passwordMin` / `passwordMax`).
+- HTTP transport parsing (JSON decoding, UUID/date/number parsing) lives in `internal/handler`
+  (`request.go`). Business validation, input normalization, pagination clamping, credential
+  masking, and role-based visibility live in `internal/service`. The service returns structured
+  `service.ValidationError` values (`{Field, Code}`) which `handler/errors.go` translates into
+  Russian client messages.
+- The password bounds are defined in `service/validate.go` (`PasswordMin` / `PasswordMax`).
 - Errors reach the client only through `handler.writeError`. Raw driver text, SQLSTATE codes and
   constraint names must never appear in a response body; the mapping lives in
   `handler/errors.go`.

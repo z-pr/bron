@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"net/http"
-	"strings"
 	"uuid"
 
 	"github.com/go-chi/chi/v5"
@@ -26,21 +25,14 @@ type HotelService interface {
 		domain.HotelUpdate,
 	) error
 
-	GetHotelByID(context.Context, uuid.UUID) (domain.Hotel, error)
-	GetHotelByIDForStaff(context.Context, uuid.UUID) (domain.Hotel, error)
+	GetHotelByID(context.Context, uuid.UUID, bool) (domain.Hotel, error)
 
 	GetHotels(
 		context.Context,
 		uint64,
 		uint64,
 		domain.HotelFilter,
-	) ([]domain.Hotel, error)
-
-	GetHotelsForStaff(
-		context.Context,
-		uint64,
-		uint64,
-		domain.HotelFilter,
+		bool,
 	) ([]domain.Hotel, error)
 
 	SetHotelStatus(
@@ -56,11 +48,10 @@ type HotelService interface {
 		domain.HotelContactCreate,
 	) (uuid.UUID, error)
 
-	GetHotelContacts(context.Context, uuid.UUID) ([]domain.HotelContact, error)
-
-	GetHotelContactsForStaff(
+	GetHotelContacts(
 		context.Context,
 		uuid.UUID,
+		bool,
 	) ([]domain.HotelContact, error)
 
 	DeleteHotelContact(
@@ -77,11 +68,10 @@ type HotelService interface {
 		string,
 	) (uuid.UUID, error)
 
-	GetRoomClasses(context.Context, uuid.UUID) ([]domain.HotelRoomClass, error)
-
-	GetRoomClassesForStaff(
+	GetRoomClasses(
 		context.Context,
 		uuid.UUID,
+		bool,
 	) ([]domain.HotelRoomClass, error)
 
 	DeleteRoomClass(
@@ -160,23 +150,6 @@ func RegisterHotelHandler(
 	})
 }
 
-func validTextField(
-	field, raw string,
-	maxLen int,
-	reqMsg, longMsg string,
-) (string, *FieldError) {
-	v := strings.Join(strings.Fields(raw), " ")
-
-	switch {
-	case v == "":
-		return "", fieldRequired(field, reqMsg)
-	case len([]rune(v)) > maxLen:
-		return "", fieldInvalid(field, codeTooLong, longMsg)
-	}
-
-	return v, nil
-}
-
 func isStaff(r *http.Request) bool {
 	claims, ok := router.ClaimsFromContext(r.Context())
 	if !ok || claims == nil {
@@ -199,56 +172,14 @@ func createHotel(s HotelService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
-		name, fe := validTextField(
-			"name", req.Name, 120,
-			msgHotelNameRequired,
-			msgHotelNameTooLong,
-		)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		country, fe := validTextField(
-			"country", req.Country, 100,
-			msgHotelCountryRequired,
-			msgHotelCountryTooLong,
-		)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		city, fe := validTextField(
-			"city", req.City, 100,
-			msgHotelCityRequired,
-			msgHotelCityTooLong,
-		)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		address, fe := validTextField(
-			"address", req.Address, 250,
-			msgHotelAddressRequired,
-			msgHotelAddressTooLong,
-		)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		id, err := s.CreateHotel(ctx, actorID, domain.HotelCreate{
-			Name:    name,
-			Country: country,
-			City:    city,
-			Address: address,
+			Name:    req.Name,
+			Country: req.Country,
+			City:    req.City,
+			Address: req.Address,
 		})
 		if err != nil {
 			writeError(w, r, err)
@@ -278,76 +209,9 @@ func updateHotel(s HotelService) http.HandlerFunc {
 			return
 		}
 
-		if !req.Name.Valid && !req.Country.Valid && !req.City.Valid &&
-			!req.Address.Valid {
-			writeError(w, r, invalidFields(FieldError{
-				"body", codeEmptyUpdate,
-				"Укажите хотя бы одно поле: name, country, city или address",
-			}))
-			return
-		}
-
-		var fields []FieldError
-
-		if req.Name.Valid {
-			v, fe := validTextField(
-				"name", req.Name.Val, 120,
-				msgHotelNameRequired,
-				msgHotelNameTooLong,
-			)
-			if fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				req.Name = domain.Some(v)
-			}
-		}
-
-		if req.Country.Valid {
-			v, fe := validTextField(
-				"country", req.Country.Val, 100,
-				msgHotelCountryRequired,
-				msgHotelCountryTooLong,
-			)
-			if fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				req.Country = domain.Some(v)
-			}
-		}
-
-		if req.City.Valid {
-			v, fe := validTextField(
-				"city", req.City.Val, 100,
-				msgHotelCityRequired,
-				msgHotelCityTooLong,
-			)
-			if fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				req.City = domain.Some(v)
-			}
-		}
-
-		if req.Address.Valid {
-			v, fe := validTextField(
-				"address", req.Address.Val, 250,
-				msgHotelAddressRequired,
-				msgHotelAddressTooLong,
-			)
-			if fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				req.Address = domain.Some(v)
-			}
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.UpdateHotel(ctx, actorID, hotelID, req); err != nil {
 			writeError(w, r, err)
 			return
@@ -367,15 +231,8 @@ func getHotelByID(s HotelService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		var (
-			h   domain.Hotel
-			err error
-		)
-		if isStaff(r) {
-			h, err = s.GetHotelByIDForStaff(ctx, hotelID)
-		} else {
-			h, err = s.GetHotelByID(ctx, hotelID)
-		}
+
+		h, err := s.GetHotelByID(ctx, hotelID, isStaff(r))
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -390,41 +247,35 @@ func listHotels(s HotelService) http.HandlerFunc {
 		q := r.URL.Query()
 
 		offset, limit, fields := parsePage(q)
-
-		statuses, statusFields := parseHotelStatuses(q)
-		fields = append(fields, statusFields...)
-
-		var country domain.Null[string]
-		if raw := strings.TrimSpace(first(q, "country")); raw != "" {
-			country = domain.Some(raw)
-		}
-
-		var city domain.Null[string]
-		if raw := strings.TrimSpace(first(q, "city")); raw != "" {
-			city = domain.Some(raw)
-		}
-
 		if len(fields) > 0 {
 			writeError(w, r, invalidFields(fields...))
 			return
 		}
 
+		rawStatuses := q["status"]
+		statuses := make([]domain.HotelStatus, 0, len(rawStatuses))
+		for _, st := range rawStatuses {
+			statuses = append(statuses, domain.HotelStatus(st))
+		}
+
+		var country domain.Null[string]
+		if raw := first(q, "country"); raw != "" {
+			country = domain.Some(raw)
+		}
+
+		var city domain.Null[string]
+		if raw := first(q, "city"); raw != "" {
+			city = domain.Some(raw)
+		}
+
 		ctx, cancel := callContext(r)
 		defer cancel()
-		filter := domain.HotelFilter{
+
+		hotels, err := s.GetHotels(ctx, offset, limit, domain.HotelFilter{
 			Country:  country,
 			City:     city,
 			Statuses: statuses,
-		}
-		var (
-			hotels []domain.Hotel
-			err    error
-		)
-		if isStaff(r) {
-			hotels, err = s.GetHotelsForStaff(ctx, offset, limit, filter)
-		} else {
-			hotels, err = s.GetHotels(ctx, offset, limit, filter)
-		}
+		}, isStaff(r))
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -436,28 +287,6 @@ func listHotels(s HotelService) http.HandlerFunc {
 
 		writeJSON(w, r, hotels)
 	}
-}
-
-func parseHotelStatuses(
-	q map[string][]string,
-) ([]domain.HotelStatus, []FieldError) {
-	raw := q["status"]
-	if len(raw) == 0 {
-		return nil, nil
-	}
-
-	statuses := make([]domain.HotelStatus, 0, len(raw))
-	for _, s := range raw {
-		switch st := domain.HotelStatus(strings.TrimSpace(s)); st {
-		case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
-			statuses = append(statuses, st)
-		default:
-			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
-				msgHotelStatusInvalid)}
-		}
-	}
-
-	return statuses, nil
 }
 
 func setHotelStatus(s HotelService) http.HandlerFunc {
@@ -479,20 +308,9 @@ func setHotelStatus(s HotelService) http.HandlerFunc {
 			return
 		}
 
-		switch req.Status {
-		case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
-		default:
-			writeError(
-				w,
-				r,
-				invalidFields(*fieldInvalid("status", codeInvalidValue,
-					msgHotelStatusInvalid)),
-			)
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.SetHotelStatus(
 			ctx,
 			actorID,
@@ -526,60 +344,13 @@ func createHotelContact(s HotelService) http.HandlerFunc {
 			return
 		}
 
-		var value string
-
-		switch req.Kind {
-		case domain.HotelContactPhone:
-			v, fe := validPhone("value", req.Value)
-			if fe != nil {
-				writeError(w, r, invalidFields(*fe))
-				return
-			}
-			value = v
-		case domain.HotelContactEmail:
-			v, fe := validEmail("value", req.Value)
-			if fe != nil {
-				writeError(w, r, invalidFields(*fe))
-				return
-			}
-			value = v
-		case domain.HotelContactWebURL:
-			v, fe := validTextField(
-				"value", req.Value, 254,
-				"Укажите ссылку",
-				"Ссылка не должна превышать 254 символа",
-			)
-			if fe != nil {
-				writeError(w, r, invalidFields(*fe))
-				return
-			}
-			if !strings.HasPrefix(v, "http://") &&
-				!strings.HasPrefix(v, "https://") {
-				writeError(
-					w,
-					r,
-					invalidFields(*fieldInvalid("value", codeInvalidFormat,
-						"Ссылка должна начинаться с http:// или https://")),
-				)
-				return
-			}
-			value = v
-		default:
-			writeError(
-				w,
-				r,
-				invalidFields(*fieldInvalid("kind", codeInvalidValue,
-					"Допустимые типы контакта: phone, email, weburl")),
-			)
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		id, err := s.CreateHotelContact(ctx, actorID, domain.HotelContactCreate{
 			HotelID: hotelID,
 			Kind:    req.Kind,
-			Value:   value,
+			Value:   req.Value,
 		})
 		if err != nil {
 			writeError(w, r, err)
@@ -600,15 +371,8 @@ func listHotelContacts(s HotelService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		var (
-			contacts []domain.HotelContact
-			err      error
-		)
-		if isStaff(r) {
-			contacts, err = s.GetHotelContactsForStaff(ctx, hotelID)
-		} else {
-			contacts, err = s.GetHotelContacts(ctx, hotelID)
-		}
+
+		contacts, err := s.GetHotelContacts(ctx, hotelID, isStaff(r))
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -649,6 +413,7 @@ func deleteHotelContact(s HotelService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.DeleteHotelContact(ctx, actorID, id, hotelID); err != nil {
 			writeError(w, r, err)
 			return
@@ -677,19 +442,10 @@ func createRoomClass(s HotelService) http.HandlerFunc {
 			return
 		}
 
-		name, fe := validTextField(
-			"name", req.Name, 50,
-			"Укажите название класса номера",
-			"Название класса номера не должно превышать 50 символов",
-		)
-		if fe != nil {
-			writeError(w, r, invalidFields(*fe))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		id, err := s.CreateRoomClass(ctx, actorID, hotelID, name)
+
+		id, err := s.CreateRoomClass(ctx, actorID, hotelID, req.Name)
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -709,15 +465,8 @@ func listRoomClasses(s HotelService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		var (
-			classes []domain.HotelRoomClass
-			err     error
-		)
-		if isStaff(r) {
-			classes, err = s.GetRoomClassesForStaff(ctx, hotelID)
-		} else {
-			classes, err = s.GetRoomClasses(ctx, hotelID)
-		}
+
+		classes, err := s.GetRoomClasses(ctx, hotelID, isStaff(r))
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -758,6 +507,7 @@ func deleteRoomClass(s HotelService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.DeleteRoomClass(ctx, actorID, id, hotelID); err != nil {
 			writeError(w, r, err)
 			return

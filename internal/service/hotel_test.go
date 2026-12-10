@@ -101,35 +101,37 @@ func TestHotelServiceCachingAndInvalidation(t *testing.T) {
 	svc := NewHotelService(repo, nil, cache)
 	ctx := context.Background()
 
-	got, err := svc.GetHotelByID(ctx, id)
+	got, err := svc.GetHotelByID(ctx, id, false)
 	if err != nil || got.Name != "Plaza" || repo.getCalls != 1 || cache.setCalls != 1 {
 		t.Fatalf("first GetHotelByID: got=%+v err=%v repo=%d set=%d", got, err, repo.getCalls, cache.setCalls)
 	}
 
-	got, err = svc.GetHotelByID(ctx, id)
+	got, err = svc.GetHotelByID(ctx, id, false)
 	if err != nil || got.Name != "Plaza" || repo.getCalls != 1 {
 		t.Fatalf("second GetHotelByID should hit cache: got=%+v err=%v repo=%d", got, err, repo.getCalls)
 	}
 
-	if _, err := svc.GetHotelByIDForStaff(ctx, id); err != nil || repo.getCalls != 2 {
-		t.Fatalf("GetHotelByIDForStaff must bypass cache: err=%v repo=%d", err, repo.getCalls)
+	if _, err := svc.GetHotelByID(ctx, id, true); err != nil || repo.getCalls != 2 {
+		t.Fatalf("GetHotelByID(forStaff) must bypass cache: err=%v repo=%d", err, repo.getCalls)
 	}
 
-	list, err := svc.GetHotels(ctx, 0, 20, domain.HotelFilter{})
+	list, err := svc.GetHotels(ctx, 0, 20, domain.HotelFilter{}, false)
 	if err != nil || len(list) != 1 || repo.listCalls != 1 {
 		t.Fatalf("first GetHotels: len=%d err=%v repo=%d", len(list), err, repo.listCalls)
 	}
 
-	list, err = svc.GetHotels(ctx, 0, 20, domain.HotelFilter{})
+	list, err = svc.GetHotels(ctx, 0, 20, domain.HotelFilter{}, false)
 	if err != nil || len(list) != 1 || repo.listCalls != 1 {
 		t.Fatalf("second GetHotels should hit cache: len=%d err=%v repo=%d", len(list), err, repo.listCalls)
 	}
 
-	if _, err := svc.GetHotelsForStaff(ctx, 0, 20, domain.HotelFilter{}); err != nil || repo.listCalls != 2 {
-		t.Fatalf("GetHotelsForStaff must bypass cache: err=%v repo=%d", err, repo.listCalls)
+	if _, err := svc.GetHotels(ctx, 0, 20, domain.HotelFilter{}, true); err != nil || repo.listCalls != 2 {
+		t.Fatalf("GetHotels(forStaff) must bypass cache: err=%v repo=%d", err, repo.listCalls)
 	}
 
-	if _, err := svc.CreateHotel(ctx, actorID, domain.HotelCreate{Name: "New"}); err != nil {
+	if _, err := svc.CreateHotel(ctx, actorID, domain.HotelCreate{
+		Name: "New", Country: "RU", City: "Moscow", Address: "Tverskaya 1",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UpdateHotel(ctx, actorID, id, domain.HotelUpdate{Name: domain.Some("Upd")}); err != nil {

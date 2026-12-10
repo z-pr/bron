@@ -56,6 +56,13 @@ func TestTranslate(t *testing.T) {
 			wantCode:   "phone_taken",
 		},
 		{
+			name:       "room already booked",
+			in:         &pgconn.PgError{Code: "23P01", ConstraintName: "ex_hotel_bookings_room_dates"},
+			wantKind:   Conflict,
+			wantStatus: http.StatusConflict,
+			wantCode:   "room_already_booked",
+		},
+		{
 			name:       "missing employee behind a foreign key",
 			in:         &pgconn.PgError{Code: "23503"},
 			wantKind:   NotFound,
@@ -154,29 +161,19 @@ func TestMessagesAreRussianAndClean(t *testing.T) {
 	}
 }
 
-func TestMaskLoginFailureIsIndistinguishable(t *testing.T) {
-	unknown := translate(maskLoginFailure(repository.ErrUserNotFound))
-	wrongPassword := translate(maskLoginFailure(service.ErrInvalidCredentials))
-
-	if unknown.Kind != wrongPassword.Kind ||
-		unknown.Code != wrongPassword.Code ||
-		unknown.Message != wrongPassword.Message {
-		t.Fatalf("login branches differ: %+v vs %+v", unknown, wrongPassword)
+func TestTranslateServiceValidationAndRefreshErrors(t *testing.T) {
+	ve := translate(&service.ValidationError{
+		Fields: []service.FieldError{{Field: "email", Code: service.CodeRequired}},
+	})
+	if ve.Kind != Invalid || ve.Code != codeValidationFailed {
+		t.Fatalf("got (%v, %q), want (Invalid, %q)", ve.Kind, ve.Code, codeValidationFailed)
 	}
-	if unknown.Kind != Unauthenticated {
-		t.Fatalf("kind = %v, want Unauthenticated", unknown.Kind)
+	if len(ve.Fields) != 1 || ve.Fields[0].Message == "" {
+		t.Fatalf("fields = %+v, want 1 field with Russian message", ve.Fields)
 	}
 
-	bad := invalidFields(FieldError{"unq", "required", "Укажите почту"})
-	if got := maskLoginFailure(bad); !errors.Is(got, bad) {
-		t.Fatalf("validation error was masked: %v", got)
-	}
-	if translate(bad).Kind != Invalid {
-		t.Fatal("validation error lost its kind")
-	}
-
-	down := translate(maskLoginFailure(errors.New("connect: connection refused")))
-	if down.Kind != Internal {
-		t.Fatalf("kind = %v, want Internal", down.Kind)
+	rt := translate(service.ErrInvalidRefreshToken)
+	if rt.Kind != Unauthenticated || rt.Code != "invalid_refresh_token" {
+		t.Fatalf("got (%v, %q), want (Unauthenticated, invalid_refresh_token)", rt.Kind, rt.Code)
 	}
 }

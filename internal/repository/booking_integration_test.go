@@ -8,6 +8,8 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/z-pr/bron/internal/domain"
 )
 
@@ -125,14 +127,16 @@ func TestCreateHotelBookingPricingOverlapAndGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
+	_, err = br.CreateHotelBooking(h.ctx, domain.HotelBookingCreate{
 		UserID:   u2,
 		RoomID:   roomID,
 		CheckIn:  futureDate(11),
 		CheckOut: futureDate(13),
 		Guests:   1,
-	}); !errors.Is(err, ErrRoomAlreadyBooked) {
-		t.Fatalf("overlapping err = %v, want ErrRoomAlreadyBooked", err)
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23P01" || pgErr.ConstraintName != "ex_hotel_bookings_room_dates" {
+		t.Fatalf("overlapping err = %v, want PgError 23P01 ex_hotel_bookings_room_dates", err)
 	}
 	bal2, err := h.r.GetAccountBalanceByUserID(h.ctx, u2)
 	if err != nil || bal2 != 5000 {

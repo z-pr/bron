@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
-	"strings"
 	"time"
 	"uuid"
 
@@ -86,13 +85,6 @@ func clientIP(r *http.Request) netip.Addr {
 
 func logout(s AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
-		if refTok == "" {
-			writeError(w, r, invalidFields(*fieldRequired("Refresh-Token",
-				msgRefreshTokenHeaderReq)))
-			return
-		}
-
 		uID, ok := claimsOf(r)
 		if !ok {
 			writeError(w, r, errInternal)
@@ -101,7 +93,13 @@ func logout(s AuthService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.RevokeSession(ctx, uID, refTok, jtiOf(r)); err != nil {
+
+		if err := s.RevokeSession(
+			ctx,
+			uID,
+			r.Header.Get("Refresh-Token"),
+			jtiOf(r),
+		); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -117,37 +115,9 @@ func register(s AuthService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
-		if name, fe := validName(req.Name); fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			req.Name = name
-		}
-
-		if email, fe := validEmail("email", req.Email); fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			req.Email = email
-		}
-
-		if phone, fe := validPhone("phone_number", req.Phone); fe != nil {
-			fields = append(fields, *fe)
-		} else {
-			req.Phone = phone
-		}
-
-		if fe := validPassword("password", req.Password); fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tr, err := s.Register(ctx, clientIP(r), req)
 		if err != nil {
 			writeError(w, r, err)
@@ -165,18 +135,12 @@ func refresh(s AuthService) http.HandlerFunc {
 			return
 		}
 
-		token := strings.TrimSpace(req.Refresh)
-		if token == "" {
-			writeError(w, r, invalidFields(*fieldRequired("refresh_token",
-				msgRefreshTokenRequired)))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		tr, err := s.Refresh(ctx, token)
+
+		tr, err := s.Refresh(ctx, req.Refresh)
 		if err != nil {
-			writeError(w, r, refreshFailure(err))
+			writeError(w, r, err)
 			return
 		}
 
@@ -191,42 +155,12 @@ func login(s AuthService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
-		unq := strings.TrimSpace(req.Unq)
-		switch {
-		case unq == "":
-			fields = append(fields, *fieldRequired("unq", msgUnqRequired))
-		case strings.Contains(unq, "@"):
-			if normalized, fe := validEmail("unq", unq); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				unq = normalized
-			}
-		default:
-			if normalized, fe := validPhone("unq", unq); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				unq = normalized
-			}
-		}
-
-		if fe := validPassword("password", req.Password); fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
-		req.Unq = unq
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tr, err := s.Login(ctx, clientIP(r), req)
 		if err != nil {
-			writeError(w, r, maskLoginFailure(err))
+			writeError(w, r, err)
 			return
 		}
 
@@ -241,45 +175,11 @@ func restore(s AuthService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
-		unq := strings.TrimSpace(req.Unq)
-		switch {
-		case unq == "":
-			fields = append(fields, *fieldRequired("unq", msgUnqRequired))
-		case strings.Contains(unq, "@"):
-			if normalized, fe := validEmail("unq", unq); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				unq = normalized
-			}
-		default:
-			if normalized, fe := validPhone("unq", unq); fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				unq = normalized
-			}
-		}
-
-		if fe := validPassword("password", req.Password); fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if fe := validPassword("new_password", req.NewPassword); fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
-		req.Unq = unq
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.Restore(ctx, req); err != nil {
-			writeError(w, r, maskLoginFailure(err))
+			writeError(w, r, err)
 			return
 		}
 

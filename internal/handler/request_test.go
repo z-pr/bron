@@ -2,158 +2,9 @@ package handler
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"uuid"
 )
-
-func TestValidEmail(t *testing.T) {
-	for _, tc := range []struct {
-		in      string
-		want    string
-		wantErr bool
-	}{
-		{in: "Pavel@Example.COM", want: "pavel@example.com"},
-		{in: "  a@b.co  ", want: "a@b.co"},
-		{in: "ivan.oconnor+tag@sub.example.co.uk", want: "ivan.oconnor+tag@sub.example.co.uk"},
-		{in: "", wantErr: true},
-		{in: "   ", wantErr: true},
-		{in: "not-an-email", wantErr: true},
-		{in: "@example.com", wantErr: true},
-		{in: "a@", wantErr: true},
-		{in: "a@@b.com", wantErr: true},
-		{in: "a@b", wantErr: true},
-		{in: "a@.b.com", wantErr: true},
-		{in: "a@b..com", wantErr: true},
-		{in: "a@b.com.", wantErr: true},
-		{in: "Иван <a@b.co>", wantErr: true},
-		{in: "a b@c.com", wantErr: true},
-	} {
-		got, fe := validEmail("email", tc.in)
-
-		if tc.wantErr {
-			if fe == nil {
-				t.Errorf("validEmail(%q) accepted, want rejection", tc.in)
-			}
-			continue
-		}
-		if fe != nil {
-			t.Errorf("validEmail(%q) rejected: %s", tc.in, fe.Message)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("validEmail(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestValidEmailTooLong(t *testing.T) {
-	long := make([]byte, 0, emailMax+8)
-	for range emailMax + 2 {
-		long = append(long, 'a')
-	}
-	long = append(long, '@', 'b', '.', 'c', 'o')
-
-	if _, fe := validEmail("email", string(long)); fe == nil {
-		t.Fatal("want rejection for an over-long address")
-	} else if fe.Code != "too_long" {
-		t.Fatalf("want too_long, got %q", fe.Code)
-	}
-}
-
-func TestValidPhoneNormalises(t *testing.T) {
-	for _, tc := range []struct{ in, want string }{
-		{in: "9161234567", want: "9161234567"},
-		{in: "+7 (916) 123-45-67", want: "9161234567"},
-		{in: "89161234567", want: "9161234567"},
-		{in: "7-916-123-45-67", want: "9161234567"},
-		{in: " 916 123 45 67 ", want: "9161234567"},
-	} {
-		got, fe := validPhone("phone_number", tc.in)
-		if fe != nil {
-			t.Errorf("validPhone(%q) rejected: %s", tc.in, fe.Message)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("validPhone(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestValidPhoneRejects(t *testing.T) {
-	for _, tc := range []struct {
-		in      string
-		wantErr string
-	}{
-		{in: "123", wantErr: "invalid_format"},
-		{in: "", wantErr: "required"},
-		{in: "abcdefghij", wantErr: "not_digits"},
-		{in: "77712345678901", wantErr: "invalid_format"},
-		{in: "+1 916 123 45 67", wantErr: "invalid_format"},
-	} {
-		_, fe := validPhone("phone_number", tc.in)
-		if fe == nil {
-			t.Errorf("validPhone(%q) accepted, want %s", tc.in, tc.wantErr)
-			continue
-		}
-		if fe.Code != tc.wantErr {
-			t.Errorf(
-				"validPhone(%q) code = %q, want %q",
-				tc.in,
-				fe.Code,
-				tc.wantErr,
-			)
-		}
-	}
-}
-
-func TestValidName(t *testing.T) {
-	got, fe := validName("  Anna   Petrowna ")
-	if fe != nil {
-		t.Fatalf("rejected: %s", fe.Message)
-	}
-	if got != "Anna Petrowna" {
-		t.Fatalf("got %q, want %q", got, "Anna Petrowna")
-	}
-
-	for _, tc := range []struct {
-		in      string
-		wantErr string
-	}{
-		{in: "", wantErr: "required"},
-		{in: "   ", wantErr: "required"},
-		{in: "A", wantErr: "too_short"},
-		{in: strings.Repeat("a", nameMax+1), wantErr: "too_long"},
-	} {
-		if _, fe := validName(tc.in); fe == nil || fe.Code != tc.wantErr {
-			t.Errorf("validName(%q) = %v, want %s", tc.in, fe, tc.wantErr)
-		}
-	}
-}
-
-func TestValidPassword(t *testing.T) {
-	for _, tc := range []struct {
-		in      string
-		wantErr string
-	}{
-		{in: "", wantErr: "required"},
-		{in: "x", wantErr: "too_short"},
-		{in: "abcdefgh", wantErr: ""},
-		{in: strings.Repeat("a", passwordMax), wantErr: ""},
-		{in: strings.Repeat("a", passwordMax+1), wantErr: "too_long"},
-	} {
-		fe := validPassword("password", tc.in)
-		if tc.wantErr == "" {
-			if fe != nil {
-				t.Errorf("validPassword(%q) rejected: %s", tc.in, fe.Message)
-			}
-			continue
-		}
-		if fe == nil || fe.Code != tc.wantErr {
-			t.Errorf("validPassword(%q) = %v, want %s", tc.in, fe, tc.wantErr)
-		}
-	}
-}
 
 func TestParsePage(t *testing.T) {
 	for _, tc := range []struct {
@@ -163,12 +14,11 @@ func TestParsePage(t *testing.T) {
 		wantLimit  uint64
 		wantFields int
 	}{
-		{name: "defaults", wantOffset: 0, wantLimit: defaultPage},
+		{name: "omitted", wantOffset: 0, wantLimit: 0},
 		{name: "limit alone", query: q("limit", "5"), wantOffset: 0, wantLimit: 5},
-		{name: "offset alone", query: q("offset", "30"), wantOffset: 30, wantLimit: defaultPage},
+		{name: "offset alone", query: q("offset", "30"), wantOffset: 30, wantLimit: 0},
 		{name: "both", query: q("limit", "5", "offset", "10"), wantOffset: 10, wantLimit: 5},
-		{name: "huge limit clamps", query: q("limit", "100000000"), wantLimit: maxPageLimit},
-		{name: "max uint limit clamps", query: q("limit", "18446744073709551615"), wantLimit: maxPageLimit},
+		{name: "max uint limit passes through", query: q("limit", "18446744073709551615"), wantLimit: 18446744073709551615},
 		{name: "bad limit", query: q("limit", "abc"), wantFields: 1},
 		{name: "zero limit", query: q("limit", "0"), wantFields: 1},
 		{name: "negative limit", query: q("limit", "-5"), wantFields: 1},

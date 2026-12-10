@@ -53,54 +53,43 @@ const (
 	codeNotFound           = "not_found"
 	codeAccountNotFound    = "account_not_found"
 	codeRequired           = "required"
-	codeTooShort           = "too_short"
 	codeTooLong            = "too_long"
 	codeTooSmall           = "too_small"
-	codeTooLarge           = "too_large"
 	codeInvalidFormat      = "invalid_format"
 	codeInvalidNumber      = "invalid_number"
 	codeInvalidUUID        = "invalid_uuid"
 	codeInvalidValue       = "invalid_value"
 	codeInvalidDate        = "invalid_date"
 	codeConflictingParams  = "conflicting_params"
-	codeEmptyUpdate        = "empty_update"
 )
 
 const (
-	msgInternal               = "Произошла ошибка. Попробуйте повторить позже"
-	msgInvalidCredentials     = "Неверная почта, телефон или пароль"
-	msgEmailExample           = "Некорректный адрес электронной почты, пример: name@example.com"
-	msgRefreshTokenRequired   = "Укажите refresh_token"
-	msgRefreshTokenHeaderReq  = "Укажите заголовок Refresh-Token с токеном выхода"
-	msgUnqRequired            = "Укажите почту или номер телефона"
-	msgIDConflictsPage        = "Параметр id не сочетается с limit и offset"
-	msgCheckOutAfterCheckIn   = "Дата выезда должна быть позже даты заезда"
-	msgHotelIDUUID            = "hotel_id должен быть UUID"
-	msgStaffIDUUID            = "staff_id должен быть UUID"
-	msgRoomIDUUID             = "room_id должен быть UUID"
-	msgClassIDUUID            = "class_id должен быть UUID"
-	msgUserIDUUID             = "id пользователя должен быть UUID"
-	msgBookingIDUUID          = "id бронирования должен быть UUID"
-	msgActivationLinkIDUUID   = "id ссылки активации должен быть UUID"
-	msgSessionIDUUID          = "id сеанса должен быть UUID"
-	msgTopUpIDUUID            = "id пополнения должен быть UUID"
-	msgRefundIDUUID           = "id возврата должен быть UUID"
-	msgAccountIDUUID          = "id счёта должен быть UUID"
-	msgStaffUUID              = "id сотрудника должен быть UUID"
-	msgHotelNameRequired      = "Укажите название отеля"
-	msgHotelNameTooLong       = "Название отеля не должно превышать 120 символов"
-	msgHotelCountryRequired   = "Укажите страну"
-	msgHotelCountryTooLong    = "Название страны не должно превышать 100 символов"
-	msgHotelCityRequired      = "Укажите город"
-	msgHotelCityTooLong       = "Название города не должно превышать 100 символов"
-	msgHotelAddressRequired   = "Укажите адрес"
-	msgHotelAddressTooLong    = "Адрес не должен превышать 250 символов"
-	msgHotelStatusInvalid     = "Допустимые статусы отеля: active, unavailable, archived"
-	msgRoomNameRequired       = "Укажите название номера"
-	msgRoomNameTooLong        = "Название номера не должно превышать 50 символов"
-	msgRoomMaxPersonsTooSmall = "Количество мест должно быть больше нуля"
-	msgRoomNightPriceTooSmall = "Цена за ночь должна быть больше нуля"
-	msgRoomStatusInvalid      = "Допустимые статусы номера: active, unavailable, archived"
+	msgInternal             = "Произошла ошибка. Попробуйте повторить позже"
+	msgInvalidCredentials   = "Неверная почта, телефон или пароль"
+	msgEmailExample         = "Некорректный адрес электронной почты, пример: name@example.com"
+	msgRefreshTokenRequired = "Укажите refresh_token"
+	msgRefreshTokenHdrReq   = "Укажите заголовок Refresh-Token с токеном выхода"
+	msgUnqRequired          = "Укажите почту или номер телефона"
+	msgIDConflictsPage      = "Параметр id не сочетается с limit и offset"
+	msgCheckOutAfterCheckIn = "Дата выезда должна быть позже даты заезда"
+	msgHotelIDUUID          = "hotel_id должен быть UUID"
+	msgStaffIDUUID          = "staff_id должен быть UUID"
+	msgRoomIDUUID           = "room_id должен быть UUID"
+	msgClassIDUUID          = "class_id должен быть UUID"
+	msgUserIDUUID           = "id пользователя должен быть UUID"
+	msgBookingIDUUID        = "id бронирования должен быть UUID"
+	msgActivationLinkIDUUID = "id ссылки активации должен быть UUID"
+	msgSessionIDUUID        = "id сеанса должен быть UUID"
+	msgTopUpIDUUID          = "id пополнения должен быть UUID"
+	msgRefundIDUUID         = "id возврата должен быть UUID"
+	msgAccountIDUUID        = "id счёта должен быть UUID"
+	msgStaffUUID            = "id сотрудника должен быть UUID"
+	msgHotelCountryRequired = "Укажите страну"
+	msgHotelCountryTooLong  = "Название страны не должно превышать 100 символов"
+	msgHotelCityRequired    = "Укажите город"
+	msgHotelCityTooLong     = "Название города не должно превышать 100 символов"
+	msgHotelAddressRequired = "Укажите адрес"
+	msgHotelAddressTooLong  = "Адрес не должен превышать 250 символов"
 )
 
 var (
@@ -126,9 +115,25 @@ func translate(err error) *Error {
 		return ae
 	}
 
+	if ve, ok := errors.AsType[*service.ValidationError](err); ok {
+		fields := make([]FieldError, len(ve.Fields))
+		for i, f := range ve.Fields {
+			fields[i] = FieldError{
+				Field:   f.Field,
+				Code:    f.Code,
+				Message: validationMessage(f.Field, f.Code),
+			}
+		}
+		return invalidFields(fields...)
+	}
+
 	switch {
 	case errors.Is(err, service.ErrInvalidCredentials):
 		return errInvalidCredentials
+
+	case errors.Is(err, service.ErrInvalidRefreshToken):
+		return newError(Unauthenticated, "invalid_refresh_token",
+			"Сеанс истёк или уже завершён. Войдите заново")
 
 	case errors.Is(err, repository.ErrUserNotFound):
 		return newError(NotFound, codeAccountNotFound,
@@ -218,10 +223,6 @@ func translate(err error) *Error {
 		return newError(Conflict, "insufficient_funds",
 			"Недостаточно средств на счёте")
 
-	case errors.Is(err, repository.ErrRoomAlreadyBooked):
-		return newError(Conflict, "room_already_booked",
-			"Номер уже забронирован на выбранные даты")
-
 	case errors.Is(err, repository.ErrInvalidBookingDates):
 		return newError(Invalid, "invalid_booking_dates",
 			msgCheckOutAfterCheckIn)
@@ -244,41 +245,145 @@ func translate(err error) *Error {
 	return errInternal
 }
 
-func refreshFailure(err error) error {
-	if errors.Is(err, repository.ErrSessionNotFound) {
-		return newError(Unauthenticated, "invalid_refresh_token",
-			"Сеанс истёк или уже завершён. Войдите заново")
+func validationMessage(field, code string) string {
+	switch field {
+	case "email":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите адрес электронной почты"
+		case service.CodeTooLong:
+			return "Адрес почты не должен превышать 254 символа"
+		case service.CodeInvalidFormat:
+			return msgEmailExample
+		}
+	case "phone_number":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите номер телефона"
+		case service.CodeInvalidFormat:
+			return "Номер телефона должен содержать 10 цифр без кода страны, например 9161234567"
+		case service.CodeNotDigits:
+			return "Номер телефона может содержать только цифры"
+		}
+	case "unq":
+		switch code {
+		case service.CodeRequired:
+			return msgUnqRequired
+		case service.CodeTooLong:
+			return "Адрес почты не должен превышать 254 символа"
+		case service.CodeNotDigits:
+			return "Номер телефона может содержать только цифры"
+		case service.CodeInvalidFormat:
+			return "Укажите корректную почту или 10-значный номер телефона"
+		}
+	case "name":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите название или имя"
+		case service.CodeTooShort:
+			return "Имя должно содержать не менее 2 символов"
+		case service.CodeTooLong:
+			return "Превышена максимальная длина поля «name»"
+		}
+	case "first_name", "last_name":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите имя"
+		case service.CodeTooShort:
+			return "Имя должно содержать не менее 2 символов"
+		case service.CodeTooLong:
+			return "Имя не должно превышать 30 символов"
+		}
+	case "login":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите логин"
+		case service.CodeTooShort:
+			return "Логин должен содержать не менее 3 символов"
+		case service.CodeTooLong:
+			return "Логин не должен превышать 50 символов"
+		case service.CodeInvalidFormat:
+			return "Логин может содержать только латинские буквы и цифры"
+		}
+	case "password", "new_password":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите пароль"
+		case service.CodeTooShort:
+			return "Пароль должен содержать не менее 8 символов"
+		case service.CodeTooLong:
+			return "Пароль не должен превышать 30 символов"
+		}
+	case "refresh_token":
+		return msgRefreshTokenRequired
+	case "Refresh-Token":
+		return msgRefreshTokenHdrReq
+	case "secret":
+		return "Укажите секрет ссылки активации"
+	case "amount":
+		switch code {
+		case service.CodeTooSmall:
+			return "Сумма пополнения должна быть больше нуля"
+		case service.CodeTooLarge:
+			return "Максимальная сумма одного пополнения — 500"
+		}
+	case "body":
+		return "Укажите хотя бы одно поле для обновления"
+	case "offset":
+		return "Слишком большое значение offset"
+	case "status":
+		return "Недопустимое значение статуса"
+	case "country":
+		if code == service.CodeRequired {
+			return msgHotelCountryRequired
+		}
+		return msgHotelCountryTooLong
+	case "city":
+		if code == service.CodeRequired {
+			return msgHotelCityRequired
+		}
+		return msgHotelCityTooLong
+	case "address":
+		if code == service.CodeRequired {
+			return msgHotelAddressRequired
+		}
+		return msgHotelAddressTooLong
+	case "kind":
+		return "Недопустимый тип"
+	case "value":
+		switch code {
+		case service.CodeRequired:
+			return "Укажите значение"
+		case service.CodeTooLong:
+			return "Значение не должно превышать 254 символа"
+		case service.CodeNotDigits:
+			return "Номер телефона может содержать только цифры"
+		case service.CodeInvalidFormat:
+			return "Некорректный формат значения"
+		}
+	case "max_persons":
+		return "Количество мест должно быть больше нуля"
+	case "night_price":
+		return "Цена за ночь должна быть больше нуля"
+	case "min_persons":
+		return "min_persons должен быть целым числом больше нуля"
+	case "min_price":
+		return "min_price должен быть числом больше нуля"
+	case "max_price":
+		return "max_price должен быть числом больше нуля"
+	case "check_in":
+		return "Дата заезда не может быть в прошлом"
+	case "check_out":
+		return msgCheckOutAfterCheckIn
+	case "guests":
+		return "Количество гостей должно быть больше нуля"
+	case "entity_type":
+		return "Допустимые типы сущности: hotel, hotel_contact, hotel_room_class, hotel_room"
+	case "action":
+		return "Допустимые действия: create, update, delete, status_change"
 	}
-	return err
-}
 
-func maskLoginFailure(err error) error {
-	var ae *Error
-	if errors.As(err, &ae) && ae.Kind == Invalid {
-		return err
-	}
-
-	if errors.Is(err, repository.ErrUserNotFound) ||
-		errors.Is(err, service.ErrInvalidCredentials) {
-		return errInvalidCredentials
-	}
-
-	return err
-}
-
-func maskStaffLoginFailure(err error) error {
-	var ae *Error
-	if errors.As(err, &ae) && ae.Kind == Invalid {
-		return err
-	}
-
-	if errors.Is(err, repository.ErrStaffNotFound) ||
-		errors.Is(err, service.ErrInvalidCredentials) {
-		return newError(Unauthenticated, codeInvalidCredentials,
-			"Неверный логин или пароль")
-	}
-
-	return err
+	return "Поле «" + field + "» заполнено неверно"
 }
 
 func translatePg(pe *pgconn.PgError) *Error {
@@ -310,6 +415,14 @@ func translatePg(pe *pgconn.PgError) *Error {
 		return newError(Conflict, "already_exists",
 			"Такая запись уже существует")
 
+	case "23P01":
+		if pe.ConstraintName == "ex_hotel_bookings_room_dates" {
+			return newError(Conflict, "room_already_booked",
+				"Номер уже забронирован на выбранные даты")
+		}
+		return newError(Conflict, "already_exists",
+			"Такая запись уже существует")
+
 	case "23503":
 		return newError(NotFound, codeNotFound,
 			"Запись не найдена или была удалена")
@@ -317,19 +430,19 @@ func translatePg(pe *pgconn.PgError) *Error {
 	case "22001":
 		return invalidFields(FieldError{
 			pe.ColumnName, codeTooLong,
-			"Значение поля «" + pe.ColumnName + "» слишком длинное",
+			"Значение поля \"" + pe.ColumnName + "\" слишком длинное",
 		})
 
 	case "23502":
 		return invalidFields(FieldError{
 			pe.ColumnName, codeRequired,
-			"Поле «" + pe.ColumnName + "» не заполнено",
+			"Поле \"" + pe.ColumnName + "\" не заполнено",
 		})
 
 	case "23514":
 		return invalidFields(FieldError{
 			pe.ColumnName, codeInvalidValue,
-			"Поле «" + pe.ColumnName + "» заполнено неверно",
+			"Поле \"" + pe.ColumnName + "\" заполнено неверно",
 		})
 	}
 

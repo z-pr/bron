@@ -15,6 +15,7 @@ import (
 
 	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/internal/service"
 )
 
 type stubAuthService struct{}
@@ -222,11 +223,24 @@ func TestUserAndStaffRoleGuards(t *testing.T) {
 	}
 }
 
+type stubTopUpRepo struct {
+	service.UserRepository
+}
+
+func (stubTopUpRepo) TopUpAccountBalanceByUserID(
+	context.Context,
+	uuid.UUID,
+	float64,
+) error {
+	return nil
+}
+
 func TestTopUpMeValidationAndRoleGuard(t *testing.T) {
 	const secret = "test-access-secret-0123456789abcdef"
 
 	r := chi.NewRouter()
-	MountUsers(r, stubAuthService{}, stubMeService{}, nil, secret, nil)
+	us := service.NewUserService(stubTopUpRepo{})
+	MountUsers(r, stubAuthService{}, &us, nil, secret, nil)
 
 	id := uuid.New()
 	userTok, err := cred.GenerateToken(id, domain.RoleUser, time.Minute, secret)
@@ -248,7 +262,7 @@ func TestTopUpMeValidationAndRoleGuard(t *testing.T) {
 		{name: "valid max", token: userTok, body: `{"amount": 500}`, want: http.StatusNoContent},
 		{name: "zero amount", token: userTok, body: `{"amount": 0}`, want: http.StatusBadRequest, wantCode: codeTooSmall},
 		{name: "negative amount", token: userTok, body: `{"amount": -10}`, want: http.StatusBadRequest, wantCode: codeTooSmall},
-		{name: "over max", token: userTok, body: `{"amount": 500.01}`, want: http.StatusBadRequest, wantCode: codeTooLarge},
+		{name: "over max", token: userTok, body: `{"amount": 500.01}`, want: http.StatusBadRequest, wantCode: "too_large"},
 		{name: "manager forbidden", token: managerTok, body: `{"amount": 100}`, want: http.StatusForbidden},
 	}
 

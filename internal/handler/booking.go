@@ -113,34 +113,22 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 				msgRoomIDUUID))
 		}
 
-		checkIn, inErr := time.Parse(time.DateOnly, strings.TrimSpace(req.CheckIn))
+		checkIn, inErr := time.Parse(
+			time.DateOnly,
+			strings.TrimSpace(req.CheckIn),
+		)
 		if inErr != nil {
 			fields = append(fields, *fieldInvalid("check_in", codeInvalidDate,
 				"check_in должен быть датой в формате ГГГГ-ММ-ДД"))
 		}
 
-		checkOut, outErr := time.Parse(time.DateOnly, strings.TrimSpace(req.CheckOut))
+		checkOut, outErr := time.Parse(
+			time.DateOnly,
+			strings.TrimSpace(req.CheckOut),
+		)
 		if outErr != nil {
 			fields = append(fields, *fieldInvalid("check_out", codeInvalidDate,
 				"check_out должен быть датой в формате ГГГГ-ММ-ДД"))
-		}
-
-		if inErr == nil {
-			now := time.Now().UTC()
-			today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-			if checkIn.Before(today) {
-				fields = append(fields, *fieldInvalid("check_in", "date_in_past",
-					"Дата заезда не может быть в прошлом"))
-			}
-			if outErr == nil && !checkOut.After(checkIn) {
-				fields = append(fields, *fieldInvalid("check_out", "invalid_range",
-					msgCheckOutAfterCheckIn))
-			}
-		}
-
-		if req.Guests <= 0 {
-			fields = append(fields, *fieldInvalid("guests", codeTooSmall,
-				"Количество гостей должно быть больше нуля"))
 		}
 
 		if len(fields) > 0 {
@@ -150,6 +138,7 @@ func createHotelBooking(s BookingService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		id, err := s.CreateHotelBooking(ctx, domain.HotelBookingCreate{
 			UserID:   userID,
 			RoomID:   roomID,
@@ -182,6 +171,7 @@ func cancelHotelBooking(s BookingService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.CancelHotelBooking(ctx, id, userID); err != nil {
 			writeError(w, r, err)
 			return
@@ -207,6 +197,7 @@ func listUserBookings(s BookingService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		bookings, err := s.GetUserBookings(ctx, userID, offset, limit, filter)
 		if err != nil {
 			writeError(w, r, err)
@@ -231,6 +222,7 @@ func listBookings(s BookingService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		bookings, err := s.GetBookings(ctx, offset, limit, filter)
 		if err != nil {
 			writeError(w, r, err)
@@ -261,6 +253,7 @@ func getUserHotelBookingByID(s BookingService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		hb, err := s.GetUserHotelBookingByID(ctx, id, userID)
 		if err != nil {
 			writeError(w, r, err)
@@ -281,6 +274,7 @@ func getHotelBookingByID(s BookingService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		hb, err := s.GetHotelBookingByID(ctx, id)
 		if err != nil {
 			writeError(w, r, err)
@@ -296,8 +290,12 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 		q := r.URL.Query()
 
 		offset, limit, fields := parsePage(q)
-		statuses, statusFields := parseBookingStatuses(q)
-		fields = append(fields, statusFields...)
+
+		rawStatuses := q["status"]
+		statuses := make([]domain.BookingStatus, 0, len(rawStatuses))
+		for _, st := range rawStatuses {
+			statuses = append(statuses, domain.BookingStatus(st))
+		}
 
 		rawHotelID := strings.TrimSpace(first(q, "hotel_id"))
 		rawRoomID := strings.TrimSpace(first(q, "room_id"))
@@ -321,8 +319,11 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 		if rawHotelID != "" && rawRoomID == "" {
 			id, err := parseID(rawHotelID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("hotel_id", codeInvalidUUID,
-					msgHotelIDUUID))
+				fields = append(
+					fields,
+					*fieldInvalid("hotel_id", codeInvalidUUID,
+						msgHotelIDUUID),
+				)
 			} else {
 				targetID = id
 				byHotel = true
@@ -332,8 +333,11 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 		if rawRoomID != "" && rawHotelID == "" {
 			id, err := parseID(rawRoomID)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("room_id", codeInvalidUUID,
-					msgRoomIDUUID))
+				fields = append(
+					fields,
+					*fieldInvalid("room_id", codeInvalidUUID,
+						msgRoomIDUUID),
+				)
 			} else {
 				targetID = id
 			}
@@ -351,11 +355,25 @@ func listHotelBookings(s BookingService) http.HandlerFunc {
 			bookings []domain.HotelBooking
 			err      error
 		)
+
 		if byHotel {
-			bookings, err = s.GetHotelBookingsByHotelID(ctx, targetID, offset, limit, statuses)
+			bookings, err = s.GetHotelBookingsByHotelID(
+				ctx,
+				targetID,
+				offset,
+				limit,
+				statuses,
+			)
 		} else {
-			bookings, err = s.GetHotelBookingsByRoomID(ctx, targetID, offset, limit, statuses)
+			bookings, err = s.GetHotelBookingsByRoomID(
+				ctx,
+				targetID,
+				offset,
+				limit,
+				statuses,
+			)
 		}
+
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -376,58 +394,20 @@ func parseBookingListQuery(
 
 	offset, limit, fields := parsePage(q)
 
-	kinds, kindFields := parseBookingKinds(q)
-	fields = append(fields, kindFields...)
+	rawKinds := q["kind"]
+	kinds := make([]domain.BookingKind, 0, len(rawKinds))
+	for _, k := range rawKinds {
+		kinds = append(kinds, domain.BookingKind(k))
+	}
 
-	statuses, statusFields := parseBookingStatuses(q)
-	fields = append(fields, statusFields...)
+	rawStatuses := q["status"]
+	statuses := make([]domain.BookingStatus, 0, len(rawStatuses))
+	for _, st := range rawStatuses {
+		statuses = append(statuses, domain.BookingStatus(st))
+	}
 
 	return offset, limit, domain.BookingFilter{
 		Kinds:    kinds,
 		Statuses: statuses,
 	}, fields
-}
-
-func parseBookingKinds(
-	q map[string][]string,
-) ([]domain.BookingKind, []FieldError) {
-	raw := q["kind"]
-	if len(raw) == 0 {
-		return nil, nil
-	}
-
-	kinds := make([]domain.BookingKind, 0, len(raw))
-	for _, s := range raw {
-		switch k := domain.BookingKind(strings.TrimSpace(s)); k {
-		case domain.BookingHotel:
-			kinds = append(kinds, k)
-		default:
-			return nil, []FieldError{*fieldInvalid("kind", codeInvalidValue,
-				"Допустимые типы бронирования: hotel")}
-		}
-	}
-
-	return kinds, nil
-}
-
-func parseBookingStatuses(
-	q map[string][]string,
-) ([]domain.BookingStatus, []FieldError) {
-	raw := q["status"]
-	if len(raw) == 0 {
-		return nil, nil
-	}
-
-	statuses := make([]domain.BookingStatus, 0, len(raw))
-	for _, s := range raw {
-		switch st := domain.BookingStatus(strings.TrimSpace(s)); st {
-		case domain.BookingConfirmed, domain.BookingCancelled, domain.BookingCompleted:
-			statuses = append(statuses, st)
-		default:
-			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
-				"Допустимые статусы бронирования: confirmed, cancelled, completed")}
-		}
-	}
-
-	return statuses, nil
 }

@@ -63,6 +63,11 @@ func (s *RefundService) GetRefundsByUserID(
 	userID uuid.UUID,
 	offset, limit uint64,
 ) ([]domain.Refund, error) {
+	offset, limit, fe := normalizePage(offset, limit)
+	if fe != nil {
+		return nil, invalidFields(*fe)
+	}
+
 	return s.r.GetRefundsByUserID(ctx, userID, offset, limit)
 }
 
@@ -71,6 +76,11 @@ func (s *RefundService) GetRefundsByAccountID(
 	accountID uuid.UUID,
 	offset, limit uint64,
 ) ([]domain.Refund, error) {
+	offset, limit, fe := normalizePage(offset, limit)
+	if fe != nil {
+		return nil, invalidFields(*fe)
+	}
+
 	return s.r.GetRefundsByAccountID(ctx, accountID, offset, limit)
 }
 
@@ -78,5 +88,10 @@ func (s *RefundService) GetRefunds(
 	ctx context.Context,
 	offset, limit uint64,
 ) ([]domain.Refund, error) {
+	offset, limit, fe := normalizePage(offset, limit)
+	if fe != nil {
+		return nil, invalidFields(*fe)
+	}
+
 	return s.r.GetRefunds(ctx, offset, limit)
 }

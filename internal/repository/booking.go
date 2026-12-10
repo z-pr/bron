@@ -6,7 +6,6 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/z-pr/bron/internal/domain"
@@ -163,6 +162,7 @@ func (r *BookingRepository) CreateHotelBooking(
 		if errors.Is(uerr, pgx.ErrNoRows) {
 			return uuid.Nil(), ErrUserNotFound
 		}
+
 		if uerr != nil {
 			return uuid.Nil(), uerr
 		}
@@ -195,11 +195,6 @@ func (r *BookingRepository) CreateHotelBooking(
 		c.Guests,
 		nightPrice,
 	); err != nil {
-		if pe, ok := errors.AsType[*pgconn.PgError](err); ok &&
-			pe.Code == "23P01" &&
-			pe.ConstraintName == "ex_hotel_bookings_room_dates" {
-			return uuid.Nil(), ErrRoomAlreadyBooked
-		}
 		return uuid.Nil(), err
 	}
 

@@ -19,6 +19,7 @@ type HotelRoomService interface {
 		uuid.UUID,
 		domain.HotelRoomCreate,
 	) (uuid.UUID, error)
+
 	UpdateRoom(
 		context.Context,
 		uuid.UUID,
@@ -26,26 +27,23 @@ type HotelRoomService interface {
 		uuid.UUID,
 		domain.HotelRoomUpdate,
 	) error
-	GetRoomByID(context.Context, uuid.UUID, uuid.UUID) (domain.HotelRoom, error)
-	GetRoomByIDForStaff(
+
+	GetRoomByID(
 		context.Context,
 		uuid.UUID,
 		uuid.UUID,
+		bool,
 	) (domain.HotelRoom, error)
+
 	GetHotelRooms(
 		context.Context,
 		uuid.UUID,
 		uint64,
 		uint64,
 		domain.HotelRoomFilter,
+		bool,
 	) ([]domain.HotelRoom, error)
-	GetHotelRoomsForStaff(
-		context.Context,
-		uuid.UUID,
-		uint64,
-		uint64,
-		domain.HotelRoomFilter,
-	) ([]domain.HotelRoom, error)
+
 	SetRoomStatus(
 		context.Context,
 		uuid.UUID,
@@ -117,44 +115,24 @@ func createRoom(s HotelRoomService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
 		classID, err := parseID(req.ClassID)
 		if err != nil {
-			fields = append(fields, *fieldInvalid("class_id", codeInvalidUUID,
-				msgClassIDUUID))
-		}
-
-		name, fe := validTextField(
-			"name", req.Name, 50,
-			msgRoomNameRequired,
-			msgRoomNameTooLong,
-		)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if req.MaxPersons <= 0 {
-			fields = append(fields, *fieldInvalid("max_persons", codeTooSmall,
-				msgRoomMaxPersonsTooSmall))
-		}
-
-		if req.NightPrice <= 0 {
-			fields = append(fields, *fieldInvalid("night_price", codeTooSmall,
-				msgRoomNightPriceTooSmall))
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
+			writeError(
+				w,
+				r,
+				invalidFields(*fieldInvalid("class_id", codeInvalidUUID,
+					msgClassIDUUID)),
+			)
 			return
 		}
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		id, err := s.CreateRoom(ctx, actorID, domain.HotelRoomCreate{
 			HotelID:    hotelID,
 			ClassID:    classID,
-			Name:       name,
+			Name:       req.Name,
 			MaxPersons: req.MaxPersons,
 			NightPrice: req.NightPrice,
 		})
@@ -197,68 +175,28 @@ func updateRoom(s HotelRoomService) http.HandlerFunc {
 			return
 		}
 
-		if !req.ClassID.Valid && !req.Name.Valid &&
-			!req.MaxPersons.Valid && !req.NightPrice.Valid {
-			writeError(w, r, invalidFields(FieldError{
-				"body", codeEmptyUpdate,
-				"Укажите хотя бы одно поле: class_id, name, max_persons или night_price",
-			}))
-			return
-		}
-
-		var (
-			fields []FieldError
-			upd    domain.HotelRoomUpdate
-		)
-
+		var upd domain.HotelRoomUpdate
 		if req.ClassID.Valid {
 			cid, err := parseID(req.ClassID.Val)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("class_id", codeInvalidUUID,
-					msgClassIDUUID))
-			} else {
-				upd.ClassID = domain.Some(cid)
+				writeError(
+					w,
+					r,
+					invalidFields(*fieldInvalid("class_id", codeInvalidUUID,
+						msgClassIDUUID)),
+				)
+				return
 			}
+			upd.ClassID = domain.Some(cid)
 		}
 
-		if req.Name.Valid {
-			v, fe := validTextField(
-				"name", req.Name.Val, 50,
-				msgRoomNameRequired,
-				msgRoomNameTooLong,
-			)
-			if fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				upd.Name = domain.Some(v)
-			}
-		}
-
-		if req.MaxPersons.Valid {
-			if req.MaxPersons.Val <= 0 {
-				fields = append(fields, *fieldInvalid("max_persons", codeTooSmall,
-					msgRoomMaxPersonsTooSmall))
-			} else {
-				upd.MaxPersons = req.MaxPersons
-			}
-		}
-
-		if req.NightPrice.Valid {
-			if req.NightPrice.Val <= 0 {
-				fields = append(fields, *fieldInvalid("night_price", codeTooSmall,
-					msgRoomNightPriceTooSmall))
-			} else {
-				upd.NightPrice = req.NightPrice
-			}
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
+		upd.Name = req.Name
+		upd.MaxPersons = req.MaxPersons
+		upd.NightPrice = req.NightPrice
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.UpdateRoom(ctx, actorID, roomID, hotelID, upd); err != nil {
 			writeError(w, r, err)
 			return
@@ -289,15 +227,8 @@ func getRoomByID(s HotelRoomService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		var (
-			rm  domain.HotelRoom
-			err error
-		)
-		if isStaff(r) {
-			rm, err = s.GetRoomByIDForStaff(ctx, roomID, hotelID)
-		} else {
-			rm, err = s.GetRoomByID(ctx, roomID, hotelID)
-		}
+
+		rm, err := s.GetRoomByID(ctx, roomID, hotelID, isStaff(r))
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -319,15 +250,21 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 
 		offset, limit, fields := parsePage(q)
 
-		statuses, statusFields := parseRoomStatuses(q)
-		fields = append(fields, statusFields...)
+		rawStatuses := q["status"]
+		statuses := make([]domain.RoomStatus, 0, len(rawStatuses))
+		for _, st := range rawStatuses {
+			statuses = append(statuses, domain.RoomStatus(st))
+		}
 
 		var classID domain.Null[uuid.UUID]
 		if raw := strings.TrimSpace(first(q, "class_id")); raw != "" {
 			cid, err := parseID(raw)
 			if err != nil {
-				fields = append(fields, *fieldInvalid("class_id", codeInvalidUUID,
-					msgClassIDUUID))
+				fields = append(
+					fields,
+					*fieldInvalid("class_id", codeInvalidUUID,
+						msgClassIDUUID),
+				)
 			} else {
 				classID = domain.Some(cid)
 			}
@@ -336,9 +273,12 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 		var minPersons domain.Null[int16]
 		if raw := strings.TrimSpace(first(q, "min_persons")); raw != "" {
 			n, err := strconv.ParseInt(raw, 10, 16)
-			if err != nil || n <= 0 {
-				fields = append(fields, *fieldInvalid("min_persons", codeInvalidNumber,
-					"min_persons должен быть целым числом больше нуля"))
+			if err != nil {
+				fields = append(
+					fields,
+					*fieldInvalid("min_persons", codeInvalidNumber,
+						"min_persons должен быть целым числом больше нуля"),
+				)
 			} else {
 				minPersons = domain.Some(int16(n))
 			}
@@ -347,9 +287,12 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 		var minPrice domain.Null[float64]
 		if raw := strings.TrimSpace(first(q, "min_price")); raw != "" {
 			v, err := strconv.ParseFloat(raw, 64)
-			if err != nil || v <= 0 {
-				fields = append(fields, *fieldInvalid("min_price", codeInvalidNumber,
-					"min_price должен быть числом больше нуля"))
+			if err != nil {
+				fields = append(
+					fields,
+					*fieldInvalid("min_price", codeInvalidNumber,
+						"min_price должен быть числом больше нуля"),
+				)
 			} else {
 				minPrice = domain.Some(v)
 			}
@@ -358,9 +301,12 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 		var maxPrice domain.Null[float64]
 		if raw := strings.TrimSpace(first(q, "max_price")); raw != "" {
 			v, err := strconv.ParseFloat(raw, 64)
-			if err != nil || v <= 0 {
-				fields = append(fields, *fieldInvalid("max_price", codeInvalidNumber,
-					"max_price должен быть числом больше нуля"))
+			if err != nil {
+				fields = append(
+					fields,
+					*fieldInvalid("max_price", codeInvalidNumber,
+						"max_price должен быть числом больше нуля"),
+				)
 			} else {
 				maxPrice = domain.Some(v)
 			}
@@ -373,22 +319,21 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		filter := domain.HotelRoomFilter{
-			ClassID:    classID,
-			MinPersons: minPersons,
-			MinPrice:   minPrice,
-			MaxPrice:   maxPrice,
-			Statuses:   statuses,
-		}
-		var (
-			rooms []domain.HotelRoom
-			err   error
+
+		rooms, err := s.GetHotelRooms(
+			ctx,
+			hotelID,
+			offset,
+			limit,
+			domain.HotelRoomFilter{
+				ClassID:    classID,
+				MinPersons: minPersons,
+				MinPrice:   minPrice,
+				MaxPrice:   maxPrice,
+				Statuses:   statuses,
+			},
+			isStaff(r),
 		)
-		if isStaff(r) {
-			rooms, err = s.GetHotelRoomsForStaff(ctx, hotelID, offset, limit, filter)
-		} else {
-			rooms, err = s.GetHotelRooms(ctx, hotelID, offset, limit, filter)
-		}
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -400,28 +345,6 @@ func listHotelRooms(s HotelRoomService) http.HandlerFunc {
 
 		writeJSON(w, r, rooms)
 	}
-}
-
-func parseRoomStatuses(
-	q map[string][]string,
-) ([]domain.RoomStatus, []FieldError) {
-	raw := q["status"]
-	if len(raw) == 0 {
-		return nil, nil
-	}
-
-	statuses := make([]domain.RoomStatus, 0, len(raw))
-	for _, s := range raw {
-		switch st := domain.RoomStatus(strings.TrimSpace(s)); st {
-		case domain.RoomActive, domain.RoomUnavailable, domain.RoomArchived:
-			statuses = append(statuses, st)
-		default:
-			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
-				msgRoomStatusInvalid)}
-		}
-	}
-
-	return statuses, nil
 }
 
 func setRoomStatus(s HotelRoomService) http.HandlerFunc {
@@ -454,17 +377,16 @@ func setRoomStatus(s HotelRoomService) http.HandlerFunc {
 			return
 		}
 
-		switch req.Status {
-		case domain.RoomActive, domain.RoomUnavailable, domain.RoomArchived:
-		default:
-			writeError(w, r, invalidFields(*fieldInvalid("status", codeInvalidValue,
-				msgRoomStatusInvalid)))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.SetRoomStatus(ctx, actorID, roomID, hotelID, req.Status); err != nil {
+
+		if err := s.SetRoomStatus(
+			ctx,
+			actorID,
+			roomID,
+			hotelID,
+			req.Status,
+		); err != nil {
 			writeError(w, r, err)
 			return
 		}

@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"time"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/cred"
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/internal/repository"
 )
 
 type StaffCredentialsReader interface {
@@ -63,8 +65,26 @@ func (s *StaffAuthService) StaffLogin(
 	ip netip.Addr,
 	login, password string,
 ) (domain.TokenResponse, error) {
-	staff, err := s.staff.GetStaffCredentials(ctx, login)
+	var fields []FieldError
+
+	normLogin, fe := validLogin(login)
+	if fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	if fe := validPassword("password", password); fe != nil {
+		fields = append(fields, *fe)
+	}
+
+	if len(fields) > 0 {
+		return domain.TokenResponse{}, invalidFields(fields...)
+	}
+
+	staff, err := s.staff.GetStaffCredentials(ctx, normLogin)
 	if err != nil {
+		if errors.Is(err, repository.ErrStaffNotFound) {
+			return domain.TokenResponse{}, ErrInvalidCredentials
+		}
 		return domain.TokenResponse{}, err
 	}
 
@@ -110,34 +130,14 @@ func (s *StaffAuthService) Refresh(
 	ctx context.Context,
 	token string,
 ) (domain.TokenResponse, error) {
-	oldRefHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
-	if err != nil {
-		return domain.TokenResponse{}, err
-	}
-
-	newToken, newRefHash, err := newRefreshTokenPair(s.refreshSecret)
-	if err != nil {
-		return domain.TokenResponse{}, err
-	}
-
-	id, role, err := s.sessions.RefreshSession(ctx, oldRefHash, newRefHash)
-	if err != nil {
-		return domain.TokenResponse{}, err
-	}
-
-	if role == "" {
-		return domain.TokenResponse{}, ErrPrincipalWithoutRole
-	}
-
-	accessToken, err := cred.GenerateToken(id, role, s.accessTTL, s.accessSecret)
-	if err != nil {
-		return domain.TokenResponse{}, err
-	}
-
-	return domain.TokenResponse{
-		Access:  accessToken,
-		Refresh: newToken,
-	}, nil
+	return refreshSession(
+		ctx,
+		s.sessions,
+		s.refreshSecret,
+		s.accessSecret,
+		s.accessTTL,
+		token,
+	)
 }
 
 func (s *StaffAuthService) RevokeSession(
@@ -145,32 +145,14 @@ func (s *StaffAuthService) RevokeSession(
 	staffID uuid.UUID,
 	token, jti string,
 ) error {
-	tokenHash, err := cred.RefreshTokenHash(token, s.refreshSecret)
-	if err != nil {
-		return err
-	}
-
-	if err := s.sessions.RevokeSessionByTokenHash(ctx, staffID, tokenHash); err != nil {
-		return err
-	}
-
-	if s.revoker != nil && jti != "" {
-		return s.revoker.Revoke(ctx, jti, s.accessTTL)
-	}
-
-	return nil
-}
-
-func newRefreshTokenPair(secret string) (token, hash string, err error) {
-	token, err = cred.RandomToken(20)
-	if err != nil {
-		return "", "", err
-	}
-
-	hash, err = cred.RefreshTokenHash(token, secret)
-	if err != nil {
-		return "", "", err
-	}
-
-	return token, hash, nil
+	return revokeSession(
+		ctx,
+		s.sessions,
+		s.revoker,
+		s.refreshSecret,
+		s.accessTTL,
+		staffID,
+		token,
+		jti,
+	)
 }

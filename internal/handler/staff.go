@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/z-pr/bron/internal/domain"
 	"github.com/z-pr/bron/internal/router"
+	"github.com/z-pr/bron/internal/service"
 )
 
 type StaffAuthService interface {
@@ -180,27 +182,12 @@ func staffLogin(s StaffAuthService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
-		login, fe := validLogin(req.Login)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if fe := validPassword("password", req.Password); fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		tr, err := s.StaffLogin(ctx, clientIP(r), login, req.Password)
+
+		tr, err := s.StaffLogin(ctx, clientIP(r), req.Login, req.Password)
 		if err != nil {
-			writeError(w, r, maskStaffLoginFailure(err))
+			writeError(w, r, err)
 			return
 		}
 
@@ -215,18 +202,12 @@ func staffRefresh(s StaffAuthService) http.HandlerFunc {
 			return
 		}
 
-		token := strings.TrimSpace(req.Refresh)
-		if token == "" {
-			writeError(w, r, invalidFields(*fieldRequired("refresh_token",
-				msgRefreshTokenRequired)))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		tr, err := s.Refresh(ctx, token)
+
+		tr, err := s.Refresh(ctx, req.Refresh)
 		if err != nil {
-			writeError(w, r, refreshFailure(err))
+			writeError(w, r, err)
 			return
 		}
 
@@ -236,13 +217,6 @@ func staffRefresh(s StaffAuthService) http.HandlerFunc {
 
 func staffLogout(s StaffAuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		refTok := strings.TrimSpace(r.Header.Get("Refresh-Token"))
-		if refTok == "" {
-			writeError(w, r, invalidFields(*fieldRequired("Refresh-Token",
-				msgRefreshTokenHeaderReq)))
-			return
-		}
-
 		uID, ok := claimsOf(r)
 		if !ok {
 			writeError(w, r, errInternal)
@@ -251,7 +225,13 @@ func staffLogout(s StaffAuthService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
-		if err := s.RevokeSession(ctx, uID, refTok, jtiOf(r)); err != nil {
+
+		if err := s.RevokeSession(
+			ctx,
+			uID,
+			r.Header.Get("Refresh-Token"),
+			jtiOf(r),
+		); err != nil {
 			writeError(w, r, err)
 			return
 		}
@@ -270,6 +250,7 @@ func getStaffMe(s StaffService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		st, err := s.GetStaffMe(ctx, uID)
 		if err != nil {
 			writeError(w, r, err)
@@ -293,13 +274,9 @@ func updateStaffPassword(s StaffService) http.HandlerFunc {
 			return
 		}
 
-		if fe := validPassword("new_password", up.NewPassword); fe != nil {
-			writeError(w, r, invalidFields(*fe))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.UpdatePassword(ctx, uID, up.NewPassword); err != nil {
 			writeError(w, r, err)
 			return
@@ -319,6 +296,7 @@ func listUsers(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		users, err := s.GetUsers(ctx, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -343,6 +321,7 @@ func getUserByID(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		u, err := s.GetUserByIDPurge(ctx, id)
 		if err != nil {
 			writeError(w, r, err)
@@ -363,6 +342,7 @@ func getUserAccount(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		bal, err := s.GetAccountBalanceByUserID(ctx, id)
 		if err != nil {
 			writeError(w, r, err)
@@ -389,6 +369,7 @@ func listUserTopUps(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tps, err := s.GetTopUpsByUserID(ctx, id, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -433,6 +414,7 @@ func listUserSessions(s StaffUserService) http.HandlerFunc {
 
 			ctx, cancel := callContext(r)
 			defer cancel()
+
 			ses, err := s.GetSession(ctx, sessID, userID)
 			if err != nil {
 				writeError(w, r, err)
@@ -451,6 +433,7 @@ func listUserSessions(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		sess, err := s.GetUserSessionsPurge(ctx, userID, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -475,6 +458,7 @@ func listAccounts(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		accs, err := s.GetAccounts(ctx, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -505,6 +489,7 @@ func listAccountTopUps(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tps, err := s.GetTopUpsByAccountID(ctx, id, offset, limit)
 		if err != nil {
 			writeError(w, r, err)
@@ -529,6 +514,7 @@ func getTopUpByID(s StaffUserService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		tp, err := s.GetTopUp(ctx, id)
 		if err != nil {
 			writeError(w, r, err)
@@ -546,33 +532,12 @@ func createStaff(s StaffService) http.HandlerFunc {
 			return
 		}
 
-		var fields []FieldError
-
-		firstName, fe := validNameField("first_name", req.FirstName)
-		if fe != nil {
-			fields = append(fields, *fe)
-		}
-
-		var lastName domain.Null[string]
-		if req.LastName.Valid {
-			ln, fe := validNameField("last_name", req.LastName.Val)
-			if fe != nil {
-				fields = append(fields, *fe)
-			} else {
-				lastName = domain.Some(ln)
-			}
-		}
-
-		if len(fields) > 0 {
-			writeError(w, r, invalidFields(fields...))
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		created, err := s.CreateStaff(ctx, domain.StaffCreate{
-			FirstName: firstName,
-			LastName:  lastName,
+			FirstName: req.FirstName,
+			LastName:  req.LastName,
 		})
 		if err != nil {
 			writeError(w, r, err)
@@ -588,15 +553,20 @@ func listStaff(s StaffService) http.HandlerFunc {
 		q := r.URL.Query()
 
 		offset, limit, fields := parsePage(q)
-		kinds, kindFields := parseStaffKinds(q)
-		fields = append(fields, kindFields...)
 		if len(fields) > 0 {
 			writeError(w, r, invalidFields(fields...))
 			return
 		}
 
+		rawKinds := q["status"]
+		kinds := make([]domain.StaffKind, 0, len(rawKinds))
+		for _, k := range rawKinds {
+			kinds = append(kinds, domain.StaffKind(k))
+		}
+
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		staff, err := s.GetStaff(ctx, offset, limit, kinds)
 		if err != nil {
 			writeError(w, r, err)
@@ -611,26 +581,6 @@ func listStaff(s StaffService) http.HandlerFunc {
 	}
 }
 
-func parseStaffKinds(q map[string][]string) ([]domain.StaffKind, []FieldError) {
-	raw := q["status"]
-	if len(raw) == 0 {
-		return domain.StaffAll, nil
-	}
-
-	kinds := make([]domain.StaffKind, 0, len(raw))
-	for _, s := range raw {
-		switch k := domain.StaffKind(strings.TrimSpace(s)); k {
-		case domain.StaffPending, domain.StaffActivated, domain.StaffBlocked:
-			kinds = append(kinds, k)
-		default:
-			return nil, []FieldError{*fieldInvalid("status", codeInvalidValue,
-				"Допустимые статусы сотрудника: pending, activated, blocked")}
-		}
-	}
-
-	return kinds, nil
-}
-
 func getStaffByUnq(s StaffService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.TrimSpace(chi.URLParam(r, "unq"))
@@ -638,6 +588,7 @@ func getStaffByUnq(s StaffService) http.HandlerFunc {
 		if id, err := parseID(raw); err == nil {
 			ctx, cancel := callContext(r)
 			defer cancel()
+
 			st, err := s.GetStaffByID(ctx, id)
 			if err != nil {
 				writeError(w, r, err)
@@ -648,21 +599,19 @@ func getStaffByUnq(s StaffService) http.HandlerFunc {
 			return
 		}
 
-		login, fe := validLogin(raw)
-		if fe != nil {
-			writeError(
-				w,
-				r,
-				invalidFields(*fieldInvalid("unq", codeInvalidFormat,
-					"Параметр unq должен быть UUID или корректным логином")),
-			)
-			return
-		}
-
 		ctx, cancel := callContext(r)
 		defer cancel()
-		st, err := s.GetStaffByLogin(ctx, login)
+		st, err := s.GetStaffByLogin(ctx, raw)
 		if err != nil {
+			if _, ok := errors.AsType[*service.ValidationError](err); ok {
+				writeError(
+					w,
+					r,
+					invalidFields(*fieldInvalid("unq", codeInvalidFormat,
+						"Параметр unq должен быть UUID или корректным логином")),
+				)
+				return
+			}
 			writeError(w, r, err)
 			return
 		}
@@ -681,6 +630,7 @@ func blockStaff(s StaffService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.BlockStaff(ctx, id); err != nil {
 			writeError(w, r, err)
 			return
@@ -700,6 +650,7 @@ func unblockStaff(s StaffService) http.HandlerFunc {
 
 		ctx, cancel := callContext(r)
 		defer cancel()
+
 		if err := s.UnblockStaff(ctx, id); err != nil {
 			writeError(w, r, err)
 			return

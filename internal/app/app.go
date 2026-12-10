@@ -127,7 +127,6 @@ func Run() error {
 
 	ss := service.NewStaffService(
 		&sr,
-		&alr,
 		staffActivationLinkTTL,
 		cfg.Auth.LinkSecret,
 	)
