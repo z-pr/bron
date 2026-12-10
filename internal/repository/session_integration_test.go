@@ -517,8 +517,8 @@ func TestPasswordChangeInvalidatesEveryLiveSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !safe.ExpiresAt.Before(time.Now()) {
-		t.Errorf("session %v expires at %v, want it in the past", safe.ID, safe.ExpiresAt)
+	if !safe.ExpiresAt.Equal(safe.CreatedAt.Add(time.Microsecond)) {
+		t.Errorf("session %v expires at %v, want %v", safe.ID, safe.ExpiresAt, safe.CreatedAt.Add(time.Microsecond))
 	}
 
 	if err := h.r.UpdatePasswordAndRevokeSessions(h.ctx, owner, "$argon2id$v=19$m=1,t=1,p=1$YWdhaW4$bQ"); err != nil {

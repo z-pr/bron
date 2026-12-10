@@ -141,7 +141,7 @@ func (r *UserRepository) UpdatePasswordAndRevokeSessions(
 		return ErrUserNotFound
 	}
 
-	revoke := "UPDATE sessions SET expires_at = " + revokedExpiry +
+	const revoke = "UPDATE sessions SET expires_at = " + revokedExpiry +
 		" WHERE principal_id = $1 AND expires_at > now()"
 
 	if _, err := tx.Exec(ctx, revoke, id); err != nil {
@@ -155,9 +155,9 @@ func (r *UserRepository) DeleteUserPurge(
 	ctx context.Context,
 	id uuid.UUID,
 ) error {
-	const query = "UPDATE users SET purge_at = $2 WHERE id = $1 AND purge_at IS NULL"
+	const query = "UPDATE users SET purge_at = now() + make_interval(secs => $2) WHERE id = $1 AND purge_at IS NULL"
 
-	ct, err := r.p.Exec(ctx, query, id, time.Now().Add(purgeDelay))
+	ct, err := r.p.Exec(ctx, query, id, purgeDelay.Seconds())
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func (r *UserRepository) RestoreUser(
 		return ErrUserNotFound
 	}
 
-	revoke := "UPDATE sessions SET expires_at = " + revokedExpiry +
+	const revoke = "UPDATE sessions SET expires_at = " + revokedExpiry +
 		" WHERE principal_id = $1 AND expires_at > now()"
 
 	if _, err := tx.Exec(ctx, revoke, id); err != nil {
