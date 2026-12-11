@@ -57,6 +57,7 @@ func (d Date) String() string {
 	if d.t.IsZero() {
 		return ""
 	}
+
 	return d.t.Format(time.DateOnly)
 }
 
@@ -115,14 +116,18 @@ func (d *Date) Scan(src any) error {
 		if err != nil {
 			return err
 		}
+
 		*d = parsed
+
 		return nil
 	case []byte:
 		parsed, err := ParseDate(string(v))
 		if err != nil {
 			return err
 		}
+
 		*d = parsed
+
 		return nil
 	default:
 		return fmt.Errorf("%w: unsupported scan type %T", ErrInvalidDate, src)

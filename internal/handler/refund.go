@@ -219,6 +219,7 @@ func listStaffRefunds(s RefundService) http.HandlerFunc {
 			refunds []domain.Refund
 			err     error
 		)
+
 		switch {
 		case rawUserID != "":
 			refunds, err = s.GetRefundsByUserID(ctx, userID, offset, limit)

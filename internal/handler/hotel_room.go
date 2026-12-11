@@ -54,17 +54,17 @@ type HotelRoomService interface {
 }
 
 type hotelRoomCreateRequest struct {
-	ClassID    uuid.UUID `json:"class_id" validate:"required"`
-	Name       string    `json:"name" validate:"text=50"`
-	MaxPersons int16     `json:"max_persons" validate:"gt=0"`
+	Name       string    `json:"name"        validate:"text=50"`
 	NightPrice float64   `json:"night_price" validate:"gt=0"`
+	MaxPersons int16     `json:"max_persons" validate:"gt=0"`
+	ClassID    uuid.UUID `json:"class_id"    validate:"required"`
 }
 
 type hotelRoomUpdateRequest struct {
-	ClassID    domain.Null[uuid.UUID] `json:"class_id"`
-	Name       domain.Null[string]    `json:"name" validate:"text=50"`
-	MaxPersons domain.Null[int16]     `json:"max_persons" validate:"gt=0"`
+	Name       domain.Null[string]    `json:"name"        validate:"text=50"`
 	NightPrice domain.Null[float64]   `json:"night_price" validate:"gt=0"`
+	MaxPersons domain.Null[int16]     `json:"max_persons" validate:"gt=0"`
+	ClassID    domain.Null[uuid.UUID] `json:"class_id"`
 }
 
 type roomStatusRequest struct {

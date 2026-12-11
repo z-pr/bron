@@ -170,6 +170,7 @@ func WebURL(field, raw string, maxLen int) (string, *FieldError) {
 	if fe != nil {
 		return "", fe
 	}
+
 	if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
 		return "", &FieldError{Field: field, Code: CodeInvalidFormat}
 	}

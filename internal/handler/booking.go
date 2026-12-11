@@ -18,6 +18,7 @@ type BookingService interface {
 		context.Context,
 		domain.HotelBookingCreate,
 	) (uuid.UUID, error)
+
 	CancelHotelBooking(context.Context, uuid.UUID, uuid.UUID) error
 
 	GetUserBookings(
@@ -27,6 +28,7 @@ type BookingService interface {
 		uint64,
 		domain.BookingFilter,
 	) ([]domain.Booking, error)
+
 	GetBookings(
 		context.Context,
 		uint64,
@@ -39,6 +41,7 @@ type BookingService interface {
 		uuid.UUID,
 		uuid.UUID,
 	) (domain.HotelBooking, error)
+
 	GetHotelBookingByID(context.Context, uuid.UUID) (domain.HotelBooking, error)
 
 	GetHotelBookingsByHotelID(
@@ -48,6 +51,7 @@ type BookingService interface {
 		uint64,
 		[]domain.BookingStatus,
 	) ([]domain.HotelBooking, error)
+
 	GetHotelBookingsByRoomID(
 		context.Context,
 		uuid.UUID,
@@ -58,10 +62,12 @@ type BookingService interface {
 }
 
 type hotelBookingCreateRequest struct {
-	RoomID   uuid.UUID  `json:"room_id" validate:"required"`
-	CheckIn  xtime.Date `json:"check_in" validate:"required"`
+	CheckIn  xtime.Date `json:"check_in"  validate:"required"`
 	CheckOut xtime.Date `json:"check_out" validate:"required"`
-	Guests   int16      `json:"guests" validate:"gt=0"`
+
+	Guests int16 `json:"guests" validate:"gt=0"`
+
+	RoomID uuid.UUID `json:"room_id" validate:"required"`
 }
 
 func MountBookings(
