@@ -23,7 +23,7 @@ CREATE TABLE staff(
 
 	CONSTRAINT uq_staff_login UNIQUE (login),
 	CONSTRAINT ck_staff_role CHECK (role IN ('admin', 'manager')),
-	CONSTRAINT ck_staff_login CHECK (login ~ '^[a-z0-9._-]{3,50}$')
+	CONSTRAINT ck_staff_login CHECK (login ~ '^[a-z0-9]{3,50}$')
 );
 
 CREATE TRIGGER trg_staff_updated_at BEFORE UPDATE ON staff
