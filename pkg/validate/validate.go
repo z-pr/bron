@@ -315,17 +315,22 @@ func applyRule(field string, fv reflect.Value, r rule) *FieldError {
 			if trimmed == "" {
 				return &FieldError{Field: field, Code: CodeRequired}
 			}
+
 			if fv.CanSet() && trimmed != fv.String() {
 				fv.SetString(trimmed)
 			}
+
 			return nil
 		}
-		if z, ok := fv.Interface().(interface{ IsZero() bool }); ok {
+
+		if z, ok := reflect.TypeAssert[interface{ IsZero() bool }](fv); ok {
 			if z.IsZero() {
 				return &FieldError{Field: field, Code: CodeRequired}
 			}
+
 			return nil
 		}
+
 		if fv.IsZero() {
 			return &FieldError{Field: field, Code: CodeRequired}
 		}
