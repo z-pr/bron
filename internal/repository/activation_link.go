@@ -248,7 +248,7 @@ func (r *ActivationLinkRepository) DeleteRevokedActivationLinks(
 	retention time.Duration,
 ) (int64, error) {
 	const query = `DELETE FROM activation_links
-		WHERE status = 'revoked' AND revoked_at + make_interval(secs => $1) > now()`
+		WHERE status = 'revoked' AND revoked_at + make_interval(secs => $1) < now()`
 
 	ct, err := r.p.Exec(ctx, query, retention.Seconds())
 	if err != nil {

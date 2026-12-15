@@ -92,7 +92,8 @@ func (r *BookingRepository) CreateHotelBooking(
 		h.status
 	FROM hotel_rooms AS r
 	JOIN hotels AS h ON r.hotel_id = h.id
-	WHERE r.id = $4`
+	WHERE r.id = $4
+	FOR UPDATE OF r, h`
 
 	var (
 		nightPrice  float64
