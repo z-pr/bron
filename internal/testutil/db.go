@@ -128,7 +128,7 @@ func UniquePhone() string {
 }
 
 func UniqueLogin(prefix string) string {
-	return prefix + "-" + strconv.FormatInt(uniqueSeq.Add(1), 10)
+	return prefix + strconv.FormatInt(uniqueSeq.Add(1), 10)
 }
 
 func UniqueToken(label string) string {
