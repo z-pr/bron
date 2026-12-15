@@ -3,10 +3,13 @@ package service
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/z-pr/bron/internal/domain"
+	"github.com/z-pr/bron/internal/sf"
 	"github.com/z-pr/bron/pkg/validate"
 )
 
@@ -91,6 +94,8 @@ type HotelService struct {
 	r     HotelRepository
 	act   ActivityRecorder
 	cache HotelCache
+	sf    sf.Group[uuid.UUID, domain.Hotel]
+	sfs   sf.Group[hotelsKey, []domain.Hotel]
 }
 
 func NewHotelService(
@@ -98,7 +103,13 @@ func NewHotelService(
 	act ActivityRecorder,
 	cache HotelCache,
 ) HotelService {
-	return HotelService{r: r, act: act, cache: cache}
+	return HotelService{
+		r:     r,
+		act:   act,
+		cache: cache,
+		sf:    sf.NewGroup[uuid.UUID, domain.Hotel](),
+		sfs:   sf.NewGroup[hotelsKey, []domain.Hotel](),
+	}
 }
 
 func (s *HotelService) CreateHotel(
@@ -146,6 +157,8 @@ func (s *HotelService) UpdateHotel(
 		return err
 	}
 
+	s.sf.Forget(id)
+
 	if s.cache != nil {
 		if err := s.cache.InvalidateHotel(ctx, id); err != nil {
 			slog.Warn("hotel cache invalidation failed", "err", err)
@@ -183,15 +196,25 @@ func (s *HotelService) GetHotelByID(
 		}
 	}
 
-	h, err := s.r.GetHotelByID(ctx, id)
+	newCtx, cancel := context.WithTimeout(context.Background(), time.Second*5)
+	defer cancel()
+
+	h, err := s.sf.Do(ctx, id, func() (domain.Hotel, error) {
+		h, err := s.r.GetHotelByID(newCtx, id)
+		if err != nil {
+			return domain.Hotel{}, err
+		}
+
+		if s.cache != nil {
+			if err := s.cache.SetHotel(newCtx, h); err != nil {
+				slog.Warn("hotel cache set failed", "err", err)
+			}
+		}
+
+		return h, nil
+	})
 	if err != nil {
 		return domain.Hotel{}, err
-	}
-
-	if s.cache != nil {
-		if err := s.cache.SetHotel(ctx, h); err != nil {
-			slog.Warn("hotel cache set failed", "err", err)
-		}
 	}
 
 	return h, nil
@@ -215,16 +238,26 @@ func (s *HotelService) GetHotels(
 		for _, raw := range f.Statuses {
 			st := domain.HotelStatus(strings.TrimSpace(string(raw)))
 			switch st {
-			case domain.HotelActive, domain.HotelUnavailable, domain.HotelArchived:
+			case domain.HotelActive,
+				domain.HotelUnavailable,
+				domain.HotelArchived:
 				normalized = append(normalized, st)
 			default:
-				fields = append(fields, validate.FieldError{Field: "status", Code: validate.CodeInvalidValue})
+				fields = append(
+					fields,
+					validate.FieldError{
+						Field: "status",
+						Code:  validate.CodeInvalidValue,
+					},
+				)
 				normalized = nil
 			}
+
 			if normalized == nil {
 				break
 			}
 		}
+
 		f.Statuses = normalized
 	}
 
@@ -261,18 +294,36 @@ func (s *HotelService) GetHotels(
 		}
 	}
 
-	hotels, err := s.r.GetHotels(ctx, offset, limit, f)
+	k := newHotelsKey(offset, limit, f)
+
+	newCtx, cancel := context.WithTimeout(context.Background(), time.Second*5)
+	defer cancel()
+
+	h, err := s.sfs.Do(ctx, k, func() ([]domain.Hotel, error) {
+		h, err := s.r.GetHotels(newCtx, offset, limit, f)
+		if err != nil {
+			return nil, err
+		}
+
+		if s.cache != nil {
+			if err := s.cache.SetHotels(
+				newCtx,
+				offset,
+				limit,
+				f,
+				h,
+			); err != nil {
+				slog.Warn("hotels cache set failed", "err", err)
+			}
+		}
+
+		return h, nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	if s.cache != nil {
-		if err := s.cache.SetHotels(ctx, offset, limit, f, hotels); err != nil {
-			slog.Warn("hotels cache set failed", "err", err)
-		}
-	}
-
-	return hotels, nil
+	return h, nil
 }
 
 func (s *HotelService) SetHotelStatus(
@@ -283,6 +334,8 @@ func (s *HotelService) SetHotelStatus(
 	if err := s.r.SetHotelStatus(ctx, id, status); err != nil {
 		return err
 	}
+
+	s.sf.Forget(id)
 
 	if s.cache != nil {
 		if err := s.cache.InvalidateHotel(ctx, id); err != nil {
@@ -363,6 +416,7 @@ func (s *HotelService) GetHotelContacts(
 	if forStaff {
 		return s.r.GetHotelContactsForStaff(ctx, hotelID)
 	}
+
 	return s.r.GetHotelContacts(ctx, hotelID)
 }
 
@@ -421,6 +475,7 @@ func (s *HotelService) GetRoomClasses(
 	if forStaff {
 		return s.r.GetRoomClassesForStaff(ctx, hotelID)
 	}
+
 	return s.r.GetRoomClasses(ctx, hotelID)
 }
 
@@ -443,4 +498,39 @@ func (s *HotelService) DeleteRoomClass(
 	}
 
 	return nil
+}
+
+type hotelsKey struct {
+	country  string
+	city     string
+	statuses string
+	offset   uint64
+	limit    uint64
+}
+
+func newHotelsKey(offset, limit uint64, f domain.HotelFilter) hotelsKey {
+	statuses := make([]string, len(f.Statuses))
+	for i := range f.Statuses {
+		statuses[i] = string(f.Statuses[i])
+	}
+
+	slices.Sort(statuses)
+
+	var country, city string
+
+	if f.Country.Valid {
+		country = f.Country.Val
+	}
+
+	if f.City.Valid {
+		city = f.City.Val
+	}
+
+	return hotelsKey{
+		offset:   offset,
+		limit:    limit,
+		country:  country,
+		city:     city,
+		statuses: strings.Join(statuses, ","),
+	}
 }
